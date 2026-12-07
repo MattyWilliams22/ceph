@@ -47,6 +47,10 @@ int rgw_init_ioctx(const DoutPrefixProvider *dpp,
                    bool mostly_omap = false,
                    bool bulk = false);
 
+// PERF HACK: JSON for the 'osd pool create' mon command RGW uses to create
+// every pool as a fast EC pool with overwrites enabled.
+std::string rgw_ec_pool_create_cmd(const std::string& pool_name);
+
 #define RGW_NO_SHARD -1
 
 #define RGW_SHARDS_PRIME_0 7877
@@ -287,10 +291,19 @@ auto create_pool(const DoutPrefixProvider* dpp, neorados::RADOS& rados,
 	 R::RADOS& rados, std::string name) -> void {
        try {
 	 state.throw_if_cancelled(true);
+	 std::string outs;
 	 try {
-	   co_await rados.create_pool(std::string(name), std::nullopt,
-				      asio::deferred);
+	   // PERF HACK: create a fast EC pool with overwrites instead of a
+	   // replicated pool (see rgw_ec_pool_create_cmd()).
+	   co_await rados.mon_command({rgw_ec_pool_create_cmd(name)}, {},
+				      &outs, nullptr, asio::deferred);
+	   ldpp_dout(dpp, 0) << "PERF HACK: created EC pool " << name
+			     << " (" << outs << ")" << dendl;
 	 } catch (const sys::system_error& e) {
+	   ldpp_dout(dpp, 0)
+	     << __PRETTY_FUNCTION__ << ":" << __LINE__ << ": "
+	     << "ERROR: failed to create EC pool " << name << ": "
+	     << e.what() << " (" << outs << ")" << dendl;
 	   if (e.code() == sys::errc::result_out_of_range) {
 	     ldpp_dout(dpp, 0)
 	       << __PRETTY_FUNCTION__ << ":" << __LINE__ << ": "

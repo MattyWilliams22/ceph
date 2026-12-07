@@ -82,6 +82,36 @@ function TEST_erasure_invalid_profile() {
     ! ceph osd erasure-code-profile ls | grep $notaprofile || return 1
 }
 
+# --allow_ec_overwrites sets ec_overwrites when the pool is created, so that
+# together with --enable_ec_optimizations a single command gives a pool that
+# supports overwrites and omap
+function TEST_erasure_code_pool_ec_overwrites_on_create() {
+    local dir=$1
+    run_mon $dir a || return 1
+    ceph osd erasure-code-profile set fastec plugin=isa technique=reed_sol_van \
+        k=2 m=1 crush-failure-domain=osd || return 1
+    ceph osd pool create ecow --pool_type erasure --erasure_code_profile fastec \
+        --enable_ec_optimizations --allow_ec_overwrites || return 1
+    local flags=$(ceph osd pool ls detail -f json | \
+        jq -r '.[] | select(.pool_name == "ecow") | .flags_names')
+    echo "$flags" | grep -q ec_overwrites || return 1
+    echo "$flags" | grep -q ec_optimizations || return 1
+    echo "$flags" | grep -q supports_omap || return 1
+    # creating the same pool again succeeds
+    ceph osd pool create ecow --pool_type erasure --erasure_code_profile fastec \
+        --enable_ec_optimizations --allow_ec_overwrites || return 1
+    # without the argument the pool has no overwrites
+    ceph osd pool create ecnoow --pool_type erasure --erasure_code_profile fastec \
+        --enable_ec_optimizations || return 1
+    ! ceph osd pool ls detail -f json | \
+        jq -r '.[] | select(.pool_name == "ecnoow") | .flags_names' | \
+        grep -q ec_overwrites || return 1
+    # a replicated pool refuses it
+    expect_failure $dir "ec overwrites can only be enabled for an erasure coded pool" \
+        ceph osd pool create repow --pool_type replicated --allow_ec_overwrites || return 1
+    ! ceph osd pool ls | grep -qx repow || return 1
+}
+
 # A pool create that fails removes the rule and the profile it generated; a
 # rule of that name made by hand stays
 function TEST_failed_pool_create_removes_its_rule() {

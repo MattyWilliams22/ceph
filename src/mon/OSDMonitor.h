@@ -702,6 +702,7 @@ private:
                        bool force_create,
                        const std::optional<int64_t> source_pool_id,
                        bool enable_ec_optimizations,
+                       bool allow_ec_overwrites,
                        std::ostream *ss,
                        const std::string& rule_defaults = {});
   int prepare_new_pool(MonOpRequestRef op);

@@ -22,6 +22,40 @@
 
 using namespace std;
 
+// PERF HACK: every pool RGW creates is a fast EC pool with overwrites
+// enabled (ec_optimizations also enables omap), instead of a replicated pool.
+// The mon's 'default' erasure code profile is used. For performance testing
+// only, not for merging.
+//
+// yes_i_really_mean_it is needed because 'osd pool create' refuses pool names
+// beginning with '.' without it (and returns 0 without creating the pool),
+// which would break '.rgw.root'. The MPoolOp path that pool_create() used has
+// no such check.
+std::string rgw_ec_pool_create_cmd(const std::string& pool_name)
+{
+  return "{\"prefix\": \"osd pool create\", \"pool\": \"" + pool_name +
+    "\", \"pool_type\": \"erasure\", \"enable_ec_optimizations\": true"
+    ", \"allow_ec_overwrites\": true, \"yes_i_really_mean_it\": true}";
+}
+
+static int rgw_create_ec_pool(const DoutPrefixProvider *dpp,
+                              librados::Rados *rados,
+                              const std::string& pool_name)
+{
+  std::string outs;
+  int r = rados->mon_command(rgw_ec_pool_create_cmd(pool_name), {},
+                             nullptr, &outs);
+  if (r < 0) {
+    ldpp_dout(dpp, 0) << __func__ << " ERROR: failed to create EC pool "
+                      << pool_name << ": " << cpp_strerror(-r)
+                      << " (" << outs << ")" << dendl;
+    return r;
+  }
+  ldpp_dout(dpp, 0) << "PERF HACK: created EC pool " << pool_name
+                    << " (" << outs << ")" << dendl;
+  return 0;
+}
+
 int rgw_init_ioctx(const DoutPrefixProvider *dpp,
                    librados::Rados *rados, const rgw_pool& pool,
                    librados::IoCtx& ioctx, bool create,
@@ -30,7 +64,7 @@ int rgw_init_ioctx(const DoutPrefixProvider *dpp,
 {
   int r = rados->ioctx_create(pool.name.c_str(), ioctx);
   if (r == -ENOENT && create) {
-    r = rados->pool_create(pool.name.c_str());
+    r = rgw_create_ec_pool(dpp, rados, pool.name);
     if (r == -ERANGE) {
       ldpp_dout(dpp, 0)
         << __func__

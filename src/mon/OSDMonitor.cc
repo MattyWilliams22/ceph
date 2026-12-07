@@ -8145,6 +8145,7 @@ int OSDMonitor::prepare_new_pool(MonOpRequestRef op)
                          force_create,
                          std::nullopt, // no migration source
                          false, // enable_ec_optimizations
+                         false, // allow_ec_overwrites
                          &ss, rule_from_defaults(params));
 
   if (ret < 0) {
@@ -8991,8 +8992,9 @@ bool OSDMonitor::pool_has_layout(const pg_pool_t &p,
     "prefix", "pool", "format", "yes_i_really_mean_it", "force_pg_limit",
     "pool_type", "erasure_code_profile", "crush_rule", "size", "min_size",
     "k", "m", "num_zones", "root", "zone_failure_domain", "osd_failure_domain",
-    "replica", "class", "no_class", "enable_ec_optimizations", "pg_num",
-    "pgp_num", "pg_autoscale_mode", "bulk", "crimson"};
+    "replica", "class", "no_class", "enable_ec_optimizations",
+    "allow_ec_overwrites", "pg_num", "pgp_num", "pg_autoscale_mode", "bulk",
+    "crimson"};
   if (std::ranges::any_of(args, [](const auto &arg) {
         return !compared.contains(arg.first);
       })) {
@@ -9034,6 +9036,10 @@ bool OSDMonitor::pool_has_layout(const pg_pool_t &p,
       enable_ec_optimizations ||
       cct->_conf.get_val<bool>("osd_pool_default_flag_ec_optimizations");
     if (p.allows_ecoptimizations() != optimized) {
+      return false;
+    }
+    if (cmd_getval_or<bool>(args, "allow_ec_overwrites", false) &&
+        !p.allows_ecoverwrites()) {
       return false;
     }
   }
@@ -9396,6 +9402,7 @@ int OSDMonitor::prepare_new_pool(string& name,
                                  bool force_create,
                                  const std::optional<int64_t> source_pool_id,
                                  bool enable_ec_optimizations,
+                                 bool allow_ec_overwrites,
                                  ostream *ss,
                                  const string& rule_defaults)
 {
@@ -9776,6 +9783,19 @@ int OSDMonitor::prepare_new_pool(string& name,
       *ss << r.error().message;
       return r.error().error;
     }
+  }
+
+  if (allow_ec_overwrites) {
+    // User requested EC overwrites via command line
+    if (!pi->is_erasure()) {
+      *ss << "ec overwrites can only be enabled for an erasure coded pool";
+      return -EINVAL;
+    }
+    // 'osd pool set <pool> allow_ec_overwrites true' first checks that the
+    // pool is on bluestore with is_pool_currently_all_bluestore(), which maps
+    // the pool's PGs. A pool that is still being created is not in the
+    // osdmap yet, so its PGs cannot be mapped and the check is skipped here.
+    pi->flags |= pg_pool_t::FLAG_EC_OVERWRITES;
   }
 
   if (source_pool_id) {
@@ -16446,7 +16466,8 @@ bool OSDMonitor::prepare_command_impl(MonOpRequestRef op,
           "pg_num", "pgp_num", "pool_type", "erasure_code_profile", "rule",
           "expected_num_objects", "size", "pg_num_min", "pg_num_max",
           "autoscale_mode", "bulk", "target_size_bytes", "target_size_ratio",
-          "crimson", "enable_ec_optimizations", "k", "m", "num_zones", "root",
+          "crimson", "enable_ec_optimizations", "allow_ec_overwrites",
+          "k", "m", "num_zones", "root",
           "zone_failure_domain", "osd_failure_domain", "replica", "class",
           "min_size", "crush_rule", "pg_autoscale_mode", "no_class"},
         [&cmdmap](const char *arg) { return cmdmap.contains(arg); });
@@ -16616,6 +16637,12 @@ bool OSDMonitor::prepare_command_impl(MonOpRequestRef op,
     }
 
     bool enable_ec_optimizations = cmd_getval_or<bool>(cmdmap, "enable_ec_optimizations", false);
+    bool allow_ec_overwrites = cmd_getval_or<bool>(cmdmap, "allow_ec_overwrites", false);
+    if (allow_ec_overwrites && pool_type != pg_pool_t::TYPE_ERASURE) {
+      ss << "ec overwrites can only be enabled for an erasure coded pool";
+      err = -EINVAL;
+      goto reply_no_propose;
+    }
     if (source_pool && !migrating_to) {
       bool source_not_legacy_ec = source_pool->get_type() == pg_pool_t::TYPE_REPLICATED ||
         source_pool->allows_ecoptimizations();
@@ -16957,6 +16984,7 @@ bool OSDMonitor::prepare_command_impl(MonOpRequestRef op,
                            force_create,
                            source_pool_id,
                            enable_ec_optimizations,
+                           allow_ec_overwrites,
                            &ss, rule_from_defaults(params));
     if (err < 0) {
       switch(err) {
