@@ -306,7 +306,9 @@ def task(ctx, config):
     try:
         yield
     finally:
-        timeout = config.get('time', 360) * 30 + 300
+        # DO NOT MERGE: debug-only override for https://tracker.ceph.com/issues/83365
+        # Fail fast so OSD logs are archived before /var/log/ceph fills up.
+        timeout = 1000
         log.info('joining radosbench (timing out after %ss)', timeout)
         try:
             run.wait(radosbench.values(), timeout=timeout)
