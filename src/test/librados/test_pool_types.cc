@@ -2,6 +2,7 @@
 // vim: ts=8 sw=2 sts=2 expandtab
 
 #include "test_pool_types.h"
+#include "test/librados/cli_helper.h"
 #include "common/json/OSDStructures.h"
 #include "include/scope_guard.h"
 
@@ -134,11 +135,9 @@ void PoolTypeTestFixture::turn_balancing_off() {
   std::ostringstream oss;
   bufferlist outbl;
 
-  oss.str("");
-  bufferlist inbl_autoscaler;
-  oss << "{\"prefix\": \"osd set\", \"key\": \"noautoscale\"}";
-  rc = rados.mon_command(oss.str(), std::move(inbl_autoscaler), &outbl, nullptr);
-  EXPECT_EQ(rc, 0);
+  // Track B: run the CLI string through the real `ceph` binary
+  auto res = cli_line("osd set noautoscale");
+  EXPECT_EQ(res.exit_code, 0) << res.err;
 
   oss.str("");
   oss << "{\"prefix\": \"balancer off\"}";

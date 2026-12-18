@@ -13,6 +13,7 @@ target_link_libraries(radostest PUBLIC
   ceph-common
   ${GSSAPI_LIBRARIES} ${EXTRALIBS})
 add_library(radostest-cxx STATIC
+  cli_helper.cc
   testcase_cxx.cc
   test_cxx.cc
   test_pool_types.cc
@@ -204,6 +205,16 @@ add_ceph_unittest(unittest_librados_config)
 target_link_libraries(unittest_librados_config
   librados
   ${BLKID_LIBRARIES} ${GSSAPI_LIBRARIES})
+
+# unittest_cli_helper
+# The tests run fake `ceph` shell scripts, so they are not built on Windows.
+if(NOT WIN32)
+  add_executable(unittest_cli_helper
+    cli_helper_test.cc
+    cli_helper.cc)
+  add_ceph_unittest(unittest_cli_helper)
+  target_link_libraries(unittest_cli_helper ceph-common)
+endif()
 
 # Removing this test. We can't shove it into Finisher as it's not a
 # Context any more, and wrapping it to adapt it would be less fair.
