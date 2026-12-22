@@ -907,6 +907,7 @@ private:
   CommandResult prepare_command_ladder(MonOpRequestRef op,
                                        const cmdmap_t& cmdmap,
                                        PrepareCommandState& s);
+  friend class OSDMonCommandEnv;
 public:
 
   int validate_osd_create(

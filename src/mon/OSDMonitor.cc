@@ -26,6 +26,8 @@
 #include <sstream>
 
 #include "mon/OSDMonitor.h"
+#include "mon/OSDMonCommandEnv.h"
+#include "mon/OSDCommandDefs.h"
 #include "mon/Monitor.h"
 #include "mon/MonMap.h"
 #include "mon/MonmapMonitor.h"
@@ -14918,52 +14920,60 @@ CommandResult OSDMonitor::prepare_command_ladder(
     return prepare_unset_flag(op, CEPH_OSDMAP_PAUSERD | CEPH_OSDMAP_PAUSEWR) ? CommandResult::proposed : CommandResult::nothing_to_propose;
 
   } else if (prefix == "osd set") {
-    bool sure = false;
-    cmd_getval(cmdmap, "yes_i_really_mean_it", sure);
+    class SetFlagHandler
+      : public OSDMonCommandHandler<ceph::mon::cmd::osd::SetFlag> {
+    public:
+      using OSDMonCommandHandler::OSDMonCommandHandler;
+      CommandResult handle() override {
+        bool sure = false;
+        cmd_getval(cmdmap, "yes_i_really_mean_it", sure);
 
-    vector<string> keys = osdmap_flag_keys(cmdmap);
+        vector<string> keys = osdmap_flag_keys(cmdmap);
 
-    // accumulate all requested flags so several can be set in a single
-    // command; validate every key before changing anything
-    int flags = 0;
-    for (const auto& key : keys) {
-      if (int flag = osdmap_flag_from_name(key); flag) {
-        flags |= flag;
-      } else if (key == "pglog_hardlimit") {
-        if (!osdmap.get_num_up_osds() && !sure) {
-          ss << "Not advisable to continue since no OSDs are up. Pass "
-             << "--yes-i-really-mean-it if you really wish to continue.";
-          err = -EPERM;
+        // accumulate all requested flags so several can be set in a single
+        // command; validate every key before changing anything
+        int flags = 0;
+        for (const auto& key : keys) {
+          if (int flag = osdmap_flag_from_name(key); flag) {
+            flags |= flag;
+          } else if (key == "pglog_hardlimit") {
+            if (!osdmap.get_num_up_osds() && !sure) {
+              ss << "Not advisable to continue since no OSDs are up. Pass "
+                 << "--yes-i-really-mean-it if you really wish to continue.";
+              err = -EPERM;
+              return CommandResult::reply_no_propose;
+            }
+            // The release check here is required because for OSD_PGLOG_HARDLIMIT,
+            // we are reusing a jewel feature bit that was retired in luminous.
+            if (osdmap.require_osd_release >= ceph_release_t::luminous &&
+               (HAVE_FEATURE(osdmap.get_up_osd_features(), OSD_PGLOG_HARDLIMIT)
+                || sure)) {
+              flags |= CEPH_OSDMAP_PGLOG_HARDLIMIT;
+            } else {
+              ss << "not all up OSDs have OSD_PGLOG_HARDLIMIT feature";
+              err = -EPERM;
+              return CommandResult::reply_no_propose;
+            }
+          } else {
+            ss << "unrecognized flag '" << key << "'";
+            err = -EINVAL;
+            return CommandResult::reply_no_propose;
+          }
+        }
+        // "key" is declared n=N, so a client using the CLI cannot get here with an
+        // empty list. The monitor does not validate arguments against the command
+        // descriptor though (Monitor::handle_command only resolves the prefix and
+        // checks caps), so a hand-crafted mon_command still can. Reject it instead
+        // of proposing an OSD map update that changes nothing.
+        if (!flags) {
+          ss << "no flags specified";
+          err = -EINVAL;
           return CommandResult::reply_no_propose;
         }
-        // The release check here is required because for OSD_PGLOG_HARDLIMIT,
-        // we are reusing a jewel feature bit that was retired in luminous.
-        if (osdmap.require_osd_release >= ceph_release_t::luminous &&
-           (HAVE_FEATURE(osdmap.get_up_osd_features(), OSD_PGLOG_HARDLIMIT)
-            || sure)) {
-          flags |= CEPH_OSDMAP_PGLOG_HARDLIMIT;
-        } else {
-          ss << "not all up OSDs have OSD_PGLOG_HARDLIMIT feature";
-          err = -EPERM;
-          return CommandResult::reply_no_propose;
-        }
-      } else {
-        ss << "unrecognized flag '" << key << "'";
-        err = -EINVAL;
-        return CommandResult::reply_no_propose;
+        return prepare_set_flag(op, flags) ? CommandResult::proposed : CommandResult::nothing_to_propose;
       }
-    }
-    // "key" is declared n=N, so a client using the CLI cannot get here with an
-    // empty list. The monitor does not validate arguments against the command
-    // descriptor though (Monitor::handle_command only resolves the prefix and
-    // checks caps), so a hand-crafted mon_command still can. Reject it instead
-    // of proposing an OSD map update that changes nothing.
-    if (!flags) {
-      ss << "no flags specified";
-      err = -EINVAL;
-      return CommandResult::reply_no_propose;
-    }
-    return prepare_set_flag(op, flags) ? CommandResult::proposed : CommandResult::nothing_to_propose;
+    };
+    return SetFlagHandler(*this, op, cmdmap, s).handle();
 
   } else if (prefix == "osd unset") {
     vector<string> keys = osdmap_flag_keys(cmdmap);

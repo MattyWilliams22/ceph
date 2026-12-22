@@ -17,9 +17,6 @@
 /**
  * The exits a monitor command ladder has.  Each value names one of the
  * jumps/returns that the ladders used to express with `goto` and `return`.
- *
- * Only the enumerators needed so far are here.  The handler interface
- * itself is added later.
  */
 enum class CommandResult {
   // preprocess phase
@@ -32,4 +29,16 @@ enum class CommandResult {
   wait,                // old `goto wait`
   proposed,            // old `return true`: handler queued wait_for_commit itself
   nothing_to_propose,  // old `return false`
+};
+
+/**
+ * One monitor command, or a group of commands that share a body.  The
+ * handler is created for one command and thrown away afterwards.
+ */
+class MonCommandHandler {
+public:
+  virtual ~MonCommandHandler() = default;
+
+  /// Runs the command.  The result names the exit the old ladder branch took.
+  virtual CommandResult handle() = 0;
 };
