@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import sys
 import contextlib
 
@@ -367,10 +368,81 @@ class CephMgrCommands(Directive):
         return []
 
 
+# Headers with typed command definitions (structs that MonCommands.h names
+# with COMMAND_DEF), relative to the top of the source tree.
+COMMAND_DEF_HEADERS = ['src/mon/OSDCommandDefs.h']
+
+
+def _src_root():
+    my_dir = os.path.dirname(os.path.realpath(__file__))
+    return os.path.abspath(os.path.join(my_dir, '../..'))
+
+
+class _MonCommandFlags:
+    # what `MonCommand::FLAG_X` means in a definition's `flags`
+    FLAG_NONE = 0
+    FLAG_NOFORWARD = (1 << 0)
+    FLAG_OBSOLETE = (1 << 1)
+    FLAG_DEPRECATED = (1 << 2)
+    FLAG_MGR = (1 << 3)
+    FLAG_POLL = (1 << 4)
+    FLAG_HIDDEN = (1 << 5)
+    FLAG_TELL = FLAG_NOFORWARD | FLAG_HIDDEN
+
+
+def read_command_defs():
+    """
+    Reads the text of the typed definitions that MonCommands.h refers to
+    with COMMAND_DEF(...).  Returns {struct name: command dict}.
+
+    Each definition is a struct with `static constexpr` members whose values
+    are string literals (possibly joined with macros of MonCommandChars.h),
+    so a C preprocessor is all that is needed to read them.
+    """
+    root = _src_root()
+    chars = os.path.join(root, 'src/mon/MonCommandChars.h')
+    defs = {}
+    for header in COMMAND_DEF_HEADERS:
+        with open(os.path.join(root, header)) as f:
+            text = f.read()
+        p = MyProcessor()
+        # the header's own #include of the chars header is not found by pcpp
+        # (it is relative to src/), so include it by its full path first
+        p.parse(f'#include "{chars}"\n{text}')
+        out = io.StringIO()
+        p.write(out)
+        # the outer struct closes with `};` in column 0, nested ones do not
+        for m in re.finditer(r'^struct\s+(\w+)\s*\{(.*?)^\};', out.getvalue(),
+                             re.S | re.M):
+            name, body = m.groups()
+            members = dict(re.findall(
+                r'static\s+constexpr\s+[\w:<>]+\s+(\w+)\s*=\s*(.*?);', body,
+                re.S))
+            if 'cmdstring' not in members:
+                continue
+            assert name not in defs, f'{name} is defined twice'
+            # adjacent string literals concatenate in Python as in C++
+            lit = {k: eval('(' + v + ')', {}, {}) for k, v in members.items()
+                   if k in ('cmdstring', 'help', 'module', 'perm')}
+            flags = eval(members.get('flags', '0'),
+                         {'MonCommand': _MonCommandFlags}, {})
+            defs[name] = {
+                'cmd': lit['cmdstring'],
+                'desc': lit['help'],
+                'module': lit['module'],
+                'perm': lit['perm'],
+                'flags': flags,
+            }
+    return defs
+
+
 class MyProcessor(Preprocessor):
     def __init__(self):
         super().__init__()
         self.cmds = []
+        # COMMAND_DEF(ceph::mon::cmd::osd::SetFlag) is not Python: turn the
+        # argument into a string, which COMMAND_DEF_ below looks up.
+        self.define('COMMAND_DEF(D) COMMAND_DEF_(#D)')
         self.undef('__DATE__')
         self.undef('__TIME__')
         self.expand_linemacro = False
@@ -413,6 +485,11 @@ class MyProcessor(Preprocessor):
                 'flags': flag
             })
 
+        def COMMAND_DEF_(name):
+            # "ceph::mon::cmd::osd::SetFlag" -> "SetFlag"
+            _cmds.append(dict(command_defs[name.replace(' ', '').split('::')[-1]]))
+
+        command_defs = read_command_defs()
         self.parse(src)
         out = io.StringIO()
         self.write(out)

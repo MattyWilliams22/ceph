@@ -25,8 +25,9 @@
  *
  * RULES
  *  - This list may only shrink.  When a command gets a definition and a
- *    handler, delete its row in the same commit.  For now the test only
- *    checks that this list and MonCommands.h agree exactly.
+ *    handler, delete its row in the same commit.
+ *    The test fails for a command that is both defined and listed here,
+ *    and for a command that is neither.
  *  - Never add a row to make a new command pass.  Give the new command a
  *    definition and a handler instead.
  *  - "where" is where the command is handled today.  It is information for
@@ -330,7 +331,6 @@ inline constexpr MonCommandAllowEntry mon_command_allow_list[] = {
   {"osd rm-pg-upmap-primary", "OSDMonitor::prepare_command_ladder"},
   {"osd rm-pg-upmap-primary-all", "OSDMonitor::prepare_command_ladder"},
   {"osd rm-primary-temp", "OSDMonitor::prepare_command_ladder"},
-  {"osd set", "OSDMonitor::prepare_command_ladder"},
   {"osd set-allow-crimson", "OSDMonitor::prepare_command_ladder"},
   {"osd set-backfillfull-ratio", "OSDMonitor::prepare_command_ladder"},
   {"osd set-full-ratio", "OSDMonitor::prepare_command_ladder"},

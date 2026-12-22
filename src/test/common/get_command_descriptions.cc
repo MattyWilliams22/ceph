@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <signal.h>
 #include "mon/Monitor.h"
+#include "mon/OSDCommandDefs.h"
 #include "common/ceph_argparse.h"
 #include "global/global_init.h"
 
@@ -38,10 +39,13 @@ static void usage(ostream &out)
   out << "\n";
   out << "  --all               all of mon/MonCommands.h \n";
   out << "  --pull585           reproduce the bug fixed by #585\n";
+  out << "  --request-fields    the arguments of every typed command definition\n";
+  out << "                      (mon/OSDCommandDefs.h), as the C++ Request sees them\n";
   out << "\n";
   out << "Examples:\n";
   out << "  get_command_descriptions --all\n";
   out << "  get_command_descriptions --pull585\n";
+  out << "  get_command_descriptions --request-fields\n";
 }
 
 static void json_print(const std::vector<MonCommand> &mon_commands)
@@ -59,15 +63,20 @@ static void all()
 #undef FLAG
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
   std::vector<MonCommand> mon_commands = {
 #define FLAG(f) (MonCommand::FLAG_##f)
 #define COMMAND(parsesig, helptext, modulename, req_perms)	\
     {parsesig, helptext, modulename, req_perms, 0},
 #define COMMAND_WITH_FLAG(parsesig, helptext, modulename, req_perms, flags) \
     {parsesig, helptext, modulename, req_perms, flags},
+#define COMMAND_DEF(def) \
+    {std::string(def::cmdstring), std::string(def::help), \
+     std::string(def::module), std::string(def::perm), def::flags},
 #include <mon/MonCommands.h>
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
 
 #define COMMAND(parsesig, helptext, modulename, req_perms)	\
   {parsesig, helptext, modulename, req_perms, FLAG(MGR)},
@@ -79,6 +88,46 @@ static void all()
  };
 
   json_print(mon_commands);
+}
+
+// Helper for the signature parity test test/pybind/test_mon_command_defs.py:
+// for every command with a typed definition, the JSON kind and the
+// optional/repeated shape of each Request member.
+static void request_fields()
+{
+  namespace cmd = ceph::mon::cmd;
+  auto kind_name = [](cmd::Kind k) {
+    switch (k) {
+    case cmd::Kind::string: return "string";
+    case cmd::Kind::integer: return "integer";
+    case cmd::Kind::floating: return "floating";
+    case cmd::Kind::boolean: return "boolean";
+    }
+    return "?";
+  };
+
+  auto f = Formatter::create_unique("json");
+  f->open_array_section("commands");
+  boost::mp11::mp_for_each<cmd::osd::All>([&](auto def) {
+    using D = decltype(def);
+    f->open_object_section("command");
+    f->dump_string("prefix", D::prefix);
+    f->dump_string("cmdstring", D::cmdstring);
+    f->open_array_section("fields");
+    for (const auto& field : cmd::fields_of<typename D::Request>()) {
+      f->open_object_section("field");
+      f->dump_string("name", field.name);
+      f->dump_string("kind", kind_name(field.kind));
+      f->dump_bool("optional", field.optional);
+      f->dump_bool("repeated", field.repeated);
+      f->close_section();
+    }
+    f->close_section();
+    f->close_section();
+  });
+  f->close_section();
+  f->flush(cout);
+  cout << std::endl;
 }
 
 // syntax error https://github.com/ceph/ceph/pull/585
@@ -118,6 +167,8 @@ int main(int argc, char **argv) {
       all();
     } else if (*i == string("--pull585")) {
       pull585();
+    } else if (*i == string("--request-fields")) {
+      request_fields();
     }
   }  
 }

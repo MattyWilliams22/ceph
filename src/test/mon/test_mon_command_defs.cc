@@ -13,9 +13,11 @@
  */
 
 /*
- * Every entry of mon/MonCommands.h must be accounted for: it has to be on
- * the allow-list in mon_command_allow_list.h, and the allow-list must not
- * contain anything that is not in the table.
+ * Every entry of mon/MonCommands.h must be accounted for.  An entry is
+ * either a typed definition (COMMAND_DEF, listed
+ * in ceph::mon::cmd::osd::All) or a row of the allow-list in
+ * mon_command_allow_list.h, never both.  The allow-list must not contain
+ * anything that is not an undefined entry of the table.
  *
  * This test deliberately does not link the mon library: it only needs the
  * text of the table.
@@ -28,26 +30,37 @@
 #include <string_view>
 #include <vector>
 
+#include <boost/mp11/algorithm.hpp>
+
 #include "gtest/gtest.h"
 
+#include "mon/OSDCommandDefs.h"
 #include "mon_command_allow_list.h"
 
 namespace {
 
 // Same idea as Monitor.cc and get_command_descriptions.cc: expand the table
-// with our own macros.  Only the signature text is kept.
+// with our own macros.  Only the signature text, and whether it comes from a
+// definition, are kept.
+struct TableEntry {
+  std::string_view sig;
+  bool defined;
+};
 #undef FLAG
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
 #define FLAG(f) 0
-#define COMMAND(parsesig, helptext, modulename, req_perms) parsesig,
+#define COMMAND(parsesig, helptext, modulename, req_perms) {parsesig, false},
 #define COMMAND_WITH_FLAG(parsesig, helptext, modulename, req_perms, flags) \
-  parsesig,
-const std::string_view table_signatures[] = {
+  {parsesig, false},
+#define COMMAND_DEF(def) {def::cmdstring, true},
+const TableEntry table_entries[] = {
 #include "mon/MonCommands.h"
 };
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
 
 // The prefix is the run of leading words that have no '=' and are not the
 // "--" marker.  "--" is not a word: dump_cmd_to_json() in common/cmdparse.cc
@@ -79,11 +92,14 @@ std::string prefix_of(std::string_view sig)
   return out;
 }
 
+// Entries that have no definition: the ones that need an allow-list row.
 std::map<std::string, int> table_prefix_counts()
 {
   std::map<std::string, int> m;
-  for (auto sig : table_signatures) {
-    ++m[prefix_of(sig)];
+  for (const auto& e : table_entries) {
+    if (!e.defined) {
+      ++m[prefix_of(e.sig)];
+    }
   }
   return m;
 }
@@ -115,9 +131,38 @@ TEST(MonCommandDefs, PrefixParsing)
 
 TEST(MonCommandDefs, TableHasNoEmptyPrefix)
 {
-  for (auto sig : table_signatures) {
-    EXPECT_NE("", prefix_of(sig)) << "signature without a prefix: " << sig;
+  for (const auto& e : table_entries) {
+    EXPECT_NE("", prefix_of(e.sig)) << "signature without a prefix: " << e.sig;
   }
+}
+
+// Both directions of "defined and listed": a COMMAND_DEF line names a
+// definition that is in `All`, and every definition in `All` has its
+// COMMAND_DEF line, at the same position.
+TEST(MonCommandDefs, DefinitionsAndTableAgree)
+{
+  std::vector<std::string> in_table;
+  for (const auto& e : table_entries) {
+    if (e.defined) {
+      in_table.push_back(prefix_of(e.sig));
+    }
+  }
+  std::vector<std::string> in_all;
+  boost::mp11::mp_for_each<ceph::mon::cmd::osd::All>([&](auto def) {
+    in_all.emplace_back(decltype(def)::prefix);
+  });
+  EXPECT_EQ(in_all, in_table)
+    << "COMMAND_DEF lines in MonCommands.h and the `All` list in "
+       "OSDCommandDefs.h must name the same commands in the same order";
+}
+
+// What COMMAND_DEF puts in the table is the definition's own text.
+TEST(MonCommandDefs, DefinitionPrefixIsThePrefixOfItsCmdstring)
+{
+  boost::mp11::mp_for_each<ceph::mon::cmd::osd::All>([&](auto def) {
+    using D = decltype(def);
+    EXPECT_EQ(std::string(D::prefix), prefix_of(D::cmdstring));
+  });
 }
 
 // Every table entry is on the allow-list, once per entry.
@@ -135,8 +180,11 @@ TEST(MonCommandDefs, EveryCommandIsCovered)
     }
   }
   EXPECT_TRUE(missing.str().empty())
-    << "These commands are in mon/MonCommands.h but not on the allow-list "
-       "in mon_command_allow_list.h.\n"
+    << "These commands are in mon/MonCommands.h but have neither a typed "
+       "definition nor an allow-list row.\n"
+       "Give the new command a definition (see the comment at the top of "
+       "mon/OSDCommandDefs.h). Do not add a row to "
+       "mon_command_allow_list.h.\n"
     << missing.str();
 }
 
@@ -156,7 +204,8 @@ TEST(MonCommandDefs, AllowListHasNoStaleRows)
     }
   }
   EXPECT_TRUE(stale.str().empty())
-    << "These allow-list rows have no matching entry in mon/MonCommands.h. "
+    << "These allow-list rows have no matching entry in mon/MonCommands.h, "
+       "or the command already has a definition. "
        "Delete them from mon_command_allow_list.h.\n"
     << stale.str();
 }

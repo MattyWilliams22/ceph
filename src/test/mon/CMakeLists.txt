@@ -36,8 +36,12 @@ target_link_libraries(unittest_mon_moncap mon global)
 # unittest_mon_command_defs
 add_executable(unittest_mon_command_defs
   test_mon_command_defs.cc
+  test_mon_command_request.cc
   )
 add_ceph_unittest(unittest_mon_command_defs)
+target_link_libraries(unittest_mon_command_defs global)
+target_compile_options(unittest_mon_command_defs PRIVATE
+  -Wmissing-field-initializers)
 
 # unittest_mon_map
 add_executable(unittest_mon_monmap

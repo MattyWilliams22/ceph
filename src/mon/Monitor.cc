@@ -97,6 +97,7 @@
 #include "KVMonitor.h"
 #include "NVMeofGwMon.h"
 #include "mon/HealthMonitor.h"
+#include "mon/OSDCommandDefs.h"
 #include "common/config.h"
 #include "common/cmdparse.h"
 #include "include/ceph_assert.h"
@@ -196,16 +197,21 @@ const string Monitor::MONITOR_STORE_PREFIX = "monitor_store";
 #undef FLAG
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
 #define FLAG(f) (MonCommand::FLAG_##f)
 #define COMMAND(parsesig, helptext, modulename, req_perms)	\
   {parsesig, helptext, modulename, req_perms, FLAG(NONE)},
 #define COMMAND_WITH_FLAG(parsesig, helptext, modulename, req_perms, flags) \
   {parsesig, helptext, modulename, req_perms, flags},
+#define COMMAND_DEF(def) \
+  {std::string(def::cmdstring), std::string(def::help), \
+   std::string(def::module), std::string(def::perm), def::flags},
 MonCommand mon_commands[] = {
 #include <mon/MonCommands.h>
 };
 #undef COMMAND
 #undef COMMAND_WITH_FLAG
+#undef COMMAND_DEF
 
 Monitor::Monitor(CephContext* cct_, string nm, MonitorDBStore *s,
 		 Messenger *m, Messenger *mgr_m, MonMap *map) :

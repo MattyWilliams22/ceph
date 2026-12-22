@@ -130,9 +130,14 @@
  * to any guidelines regarding deprecating commands.
  */
 
-#define DEFAULT_GOODCHARS "[A-Za-z0-9-_.]"
-#define FS_NAME_GOODCHARS DEFAULT_GOODCHARS
-#define CLASS_GOODCHARS DEFAULT_GOODCHARS
+/*
+ * COMMAND_DEF(Definition) stands for a command whose text (signature, help,
+ * module, permissions, flags) lives in a typed definition in
+ * OSDCommandDefs.h.  Whoever includes this file defines it next to COMMAND
+ * and COMMAND_WITH_FLAG, and must include the defs header first.
+ */
+
+#include "MonCommandChars.h"
 
 COMMAND("pg map name=pgid,type=CephPgid", "show mapping of pg to osds", \
 	"pg", "r")
@@ -919,12 +924,7 @@ COMMAND("osd erasure-code-profile rm "
 COMMAND("osd erasure-code-profile ls",
 	"list all erasure code profiles",
 	"osd", "r")
-COMMAND("osd set "
-	"name=key,type=CephChoices,strings=full|pause|noup|nodown|"
-	"noout|noin|nobackfill|norebalance|norecover|noscrub|nodeep-scrub|"
-	"notieragent|nosnaptrim|pglog_hardlimit|noautoscale,n=N "
-        "name=yes_i_really_mean_it,type=CephBool,req=false",
-	"set <key> [<key>...]", "osd", "rw")
+COMMAND_DEF(ceph::mon::cmd::osd::SetFlag)
 COMMAND("osd unset "
 	"name=key,type=CephChoices,strings=full|pause|noup|nodown|"\
 	"noout|noin|nobackfill|norebalance|norecover|noscrub|nodeep-scrub|"
