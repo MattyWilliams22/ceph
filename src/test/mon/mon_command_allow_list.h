@@ -274,7 +274,6 @@ inline constexpr MonCommandAllowEntry mon_command_allow_list[] = {
   {"osd lost", "OSDMonitor::prepare_command_ladder"},
   {"osd lspools", "OSDMonitor::preprocess_command_ladder"},
   {"osd map", "OSDMonitor::preprocess_command_ladder"},
-  {"osd metadata", "OSDMonitor::preprocess_command_ladder"},
   {"osd new", "OSDMonitor::prepare_command_ladder"},
   {"osd numa-status", "OSDMonitor::preprocess_command_ladder"},
   {"osd out", "OSDMonitor::prepare_command_ladder"},

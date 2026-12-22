@@ -626,10 +626,7 @@ COMMAND("osd find "
 	"name=id,type=CephOsdName",
 	"find osd <id> in the CRUSH map and show its location",
 	"osd", "r")
-COMMAND("osd metadata "
-	"name=id,type=CephOsdName,req=false",
-	"fetch metadata for osd {id} (default all)",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::Metadata)
 COMMAND("osd count-metadata name=property,type=CephString",
 	"count OSDs by metadata field property",
 	"osd", "r")

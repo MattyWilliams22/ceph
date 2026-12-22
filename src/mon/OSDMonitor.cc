@@ -6332,51 +6332,60 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     f->close_section();
     f->flush(rdata);
   } else if (prefix == "osd metadata") {
-    int64_t osd = -1;
-    if (cmd_vartype_stringify(cmdmap["id"]).size() &&
-        !cmd_getval(cmdmap, "id", osd)) {
-      ss << "unable to parse osd id value '"
-         << cmd_vartype_stringify(cmdmap["id"]) << "'";
-      r = -EINVAL;
-      return CommandResult::reply;
-    }
-    if (osd >= 0 && !osdmap.exists(osd)) {
-      ss << "osd." << osd << " does not exist";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    string format;
-    cmd_getval(cmdmap, "format", format);
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    if (osd >= 0) {
-      f->open_object_section("osd_metadata");
-      f->dump_unsigned("id", osd);
-      r = dump_osd_metadata(osd, f.get(), &ss);
-      if (r < 0)
-        return CommandResult::reply;
-      f->close_section();
-    } else {
-      r = 0;
-      f->open_array_section("osd_metadata");
-      for (int i=0; i<osdmap.get_max_osd(); ++i) {
-        if (osdmap.exists(i)) {
-          f->open_object_section("osd");
-          f->dump_unsigned("id", i);
-          r = dump_osd_metadata(i, f.get(), NULL);
-          if (r == -EINVAL || r == -ENOENT) {
-            // Drop error, continue to get other daemons' metadata
-            dout(4) << "No metadata for osd." << i << dendl;
-            r = 0;
-          } else if (r < 0) {
-            // Unexpected error
+    class MetadataHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Metadata> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        int64_t osd = -1;
+        if (cmd_vartype_stringify(cmdmap["id"]).size() &&
+            !cmd_getval(cmdmap, "id", osd)) {
+          ss << "unable to parse osd id value '"
+             << cmd_vartype_stringify(cmdmap["id"]) << "'";
+          r = -EINVAL;
+          return CommandResult::reply;
+        }
+        if (osd >= 0 && !osdmap.exists(osd)) {
+          ss << "osd." << osd << " does not exist";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        string format;
+        cmd_getval(cmdmap, "format", format);
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        if (osd >= 0) {
+          f->open_object_section("osd_metadata");
+          f->dump_unsigned("id", osd);
+          r = dump_osd_metadata(osd, f.get(), &ss);
+          if (r < 0)
             return CommandResult::reply;
+          f->close_section();
+        } else {
+          r = 0;
+          f->open_array_section("osd_metadata");
+          for (int i=0; i<osdmap.get_max_osd(); ++i) {
+            if (osdmap.exists(i)) {
+              f->open_object_section("osd");
+              f->dump_unsigned("id", i);
+              r = dump_osd_metadata(i, f.get(), NULL);
+              if (r == -EINVAL || r == -ENOENT) {
+                // Drop error, continue to get other daemons' metadata
+                dout(4) << "No metadata for osd." << i << dendl;
+                r = 0;
+              } else if (r < 0) {
+                // Unexpected error
+                return CommandResult::reply;
+              }
+              f->close_section();
+            }
           }
           f->close_section();
         }
+        f->flush(rdata);
+        return CommandResult::reply;
       }
-      f->close_section();
-    }
-    f->flush(rdata);
+    };
+    return MetadataHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd versions") {
     if (!f)
       f.reset(Formatter::create("json-pretty"));

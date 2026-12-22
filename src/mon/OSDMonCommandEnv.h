@@ -138,6 +138,10 @@ public:
   {
     return osdmon.get_version_full(ver, bl);
   }
+  int dump_osd_metadata(int osd, ceph::Formatter* f, std::ostream* err)
+  {
+    return osdmon.dump_osd_metadata(osd, f, err);
+  }
 };
 
 /// Base of every handler of a command answered by preprocess_command.
