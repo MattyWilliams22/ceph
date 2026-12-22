@@ -202,6 +202,23 @@ struct LsTree {
 };
 BOOST_DESCRIBE_STRUCT(LsTree::Request, (), (epoch, name))
 
+struct Find {
+  static constexpr std::string_view cmdstring =
+    "osd find "
+    "name=id,type=CephOsdName";
+  static constexpr std::string_view prefix = "osd find";
+  static constexpr std::string_view help =
+    "find osd <id> in the CRUSH map and show its location";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, Find> {
+    int64_t id = 0;
+  };
+};
+BOOST_DESCRIBE_STRUCT(Find::Request, (), (id))
+
 struct Metadata {
   static constexpr std::string_view cmdstring =
     "osd metadata "
@@ -241,7 +258,7 @@ BOOST_DESCRIBE_STRUCT(SetFlag::Request, (), (key, yes_i_really_mean_it))
 
 /// Every definition in this header, in MonCommands.h order.
 using All = boost::mp11::mp_list<Stat, Dump, Info, Tree, TreeFrom, Ls,
-                                        GetMap, GetCrushMap, LsTree, Metadata,
+                                        GetMap, GetCrushMap, LsTree, Find, Metadata,
                                         SetFlag>;
 
 } // namespace ceph::mon::cmd::osd

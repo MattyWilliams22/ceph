@@ -138,6 +138,11 @@ public:
   {
     return osdmon.get_version_full(ver, bl);
   }
+  int load_metadata(int osd, std::map<std::string, std::string>& m,
+                    std::ostream* err)
+  {
+    return osdmon.load_metadata(osd, m, err);
+  }
   int dump_osd_metadata(int osd, ceph::Formatter* f, std::ostream* err)
   {
     return osdmon.dump_osd_metadata(osd, f, err);

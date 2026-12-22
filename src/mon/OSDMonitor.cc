@@ -6287,50 +6287,59 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     r = 0;
     return CommandResult::reply;
   } else if (prefix  == "osd find") {
-    int64_t osd;
-    if (!cmd_getval(cmdmap, "id", osd)) {
-      ss << "unable to parse osd id value '"
-         << cmd_vartype_stringify(cmdmap["id"]) << "'";
-      r = -EINVAL;
-      return CommandResult::reply;
-    }
-    if (!osdmap.exists(osd)) {
-      ss << "osd." << osd << " does not exist";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    string format;
-    cmd_getval(cmdmap, "format", format);
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    f->open_object_section("osd_location");
-    f->dump_int("osd", osd);
-    f->dump_object("addrs", osdmap.get_addrs(osd));
-    f->dump_stream("osd_fsid") << osdmap.get_uuid(osd);
+    class FindHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Find> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        int64_t osd;
+        if (!cmd_getval(cmdmap, "id", osd)) {
+          ss << "unable to parse osd id value '"
+             << cmd_vartype_stringify(cmdmap["id"]) << "'";
+          r = -EINVAL;
+          return CommandResult::reply;
+        }
+        if (!osdmap.exists(osd)) {
+          ss << "osd." << osd << " does not exist";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        string format;
+        cmd_getval(cmdmap, "format", format);
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        f->open_object_section("osd_location");
+        f->dump_int("osd", osd);
+        f->dump_object("addrs", osdmap.get_addrs(osd));
+        f->dump_stream("osd_fsid") << osdmap.get_uuid(osd);
 
-    // try to identify host, pod/container name, etc.
-    map<string,string> m;
-    load_metadata(osd, m, nullptr);
-    if (auto p = m.find("hostname"); p != m.end()) {
-      f->dump_string("host", p->second);
-    }
-    for (auto& k : {
-	"devices",                   // set by get_device_metadata()
-	"pod_name", "pod_namespace", // set by rook
-	"container_name"             // set by cephadm, ceph-ansible
-	}) {
-      if (auto p = m.find(k); p != m.end()) {
-	f->dump_string(k, p->second);
+        // try to identify host, pod/container name, etc.
+        map<string,string> m;
+        load_metadata(osd, m, nullptr);
+        if (auto p = m.find("hostname"); p != m.end()) {
+          f->dump_string("host", p->second);
+        }
+        for (auto& k : {
+            "devices",                   // set by get_device_metadata()
+            "pod_name", "pod_namespace", // set by rook
+            "container_name"             // set by cephadm, ceph-ansible
+            }) {
+          if (auto p = m.find(k); p != m.end()) {
+            f->dump_string(k, p->second);
+          }
+        }
+
+        // crush is helpful too
+        f->open_object_section("crush_location");
+        map<string,string> loc = osdmap.crush->get_full_location(osd);
+        for (map<string,string>::iterator p = loc.begin(); p != loc.end(); ++p)
+          f->dump_string(p->first.c_str(), p->second);
+        f->close_section();
+        f->close_section();
+        f->flush(rdata);
+        return CommandResult::reply;
       }
-    }
-
-    // crush is helpful too
-    f->open_object_section("crush_location");
-    map<string,string> loc = osdmap.crush->get_full_location(osd);
-    for (map<string,string>::iterator p = loc.begin(); p != loc.end(); ++p)
-      f->dump_string(p->first.c_str(), p->second);
-    f->close_section();
-    f->close_section();
-    f->flush(rdata);
+    };
+    return FindHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd metadata") {
     class MetadataHandler
       : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Metadata> {

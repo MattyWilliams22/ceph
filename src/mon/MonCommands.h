@@ -622,10 +622,7 @@ COMMAND_DEF(ceph::mon::cmd::osd::GetMap)
 COMMAND_DEF(ceph::mon::cmd::osd::GetCrushMap)
 COMMAND("osd getmaxosd", "show largest OSD id", "osd", "r")
 COMMAND_DEF(ceph::mon::cmd::osd::LsTree)
-COMMAND("osd find "
-	"name=id,type=CephOsdName",
-	"find osd <id> in the CRUSH map and show its location",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::Find)
 COMMAND_DEF(ceph::mon::cmd::osd::Metadata)
 COMMAND("osd count-metadata name=property,type=CephString",
 	"count OSDs by metadata field property",

@@ -263,7 +263,6 @@ inline constexpr MonCommandAllowEntry mon_command_allow_list[] = {
   {"osd erasure-code-profile ls", "OSDMonitor::preprocess_command_ladder"},
   {"osd erasure-code-profile rm", "OSDMonitor::prepare_command_ladder"},
   {"osd erasure-code-profile set", "OSDMonitor::prepare_command_ladder"},
-  {"osd find", "OSDMonitor::preprocess_command_ladder"},
   {"osd force-create-pg", "OSDMonitor::prepare_command_ladder"},
   {"osd force_healthy_stretch_mode", "OSDMonitor::prepare_command_ladder"},
   {"osd force_recovery_stretch_mode", "OSDMonitor::prepare_command_ladder"},
