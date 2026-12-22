@@ -26,6 +26,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <optional>
 #include <sstream>
 
 #include "include/types.h"
@@ -44,7 +45,9 @@
 #include "erasure-code/ErasureCodeInterface.h"
 #include "mon/MonOpRequest.h"
 #include "mon/PoolCreateParams.h"
+#include "mon/MonCommandHandler.h"
 #include <boost/functional/hash.hpp>
+#include <boost/scoped_ptr.hpp>
 
 class Monitor;
 class PGMap;
@@ -871,8 +874,40 @@ public:
   void tick() override;  // check state, take actions
 
   bool preprocess_command(MonOpRequestRef op);
+private:
+  CommandResult preprocess_command_ladder(MonOpRequestRef op,
+                                          cmdmap_t& cmdmap,
+                                          const std::string& prefix,
+                                          const std::string& format,
+                                          boost::scoped_ptr<Formatter>& f,
+                                          int& r,
+                                          ceph::buffer::list& rdata,
+                                          std::stringstream& ss,
+                                          std::stringstream& ds);
+public:
   bool prepare_command(MonOpRequestRef op);
   bool prepare_command_impl(MonOpRequestRef op, const cmdmap_t& cmdmap);
+private:
+  // The locals that prepare_command_impl shares with the command ladder and
+  // with the epilogue that runs after it.  All members are references to
+  // locals of prepare_command_impl.
+  struct PrepareCommandState {
+    std::stringstream& ss;
+    std::string& rs;
+    ceph::buffer::list& rdata;
+    int& err;
+    int64_t& migrate_pool_id;
+    std::optional<OSDMap::Incremental>& migrate_undo;
+    boost::scoped_ptr<Formatter>& f;
+    std::string& prefix;
+    int64_t& osdid;
+    std::string& osd_name;
+    bool& osdid_present;
+  };
+  CommandResult prepare_command_ladder(MonOpRequestRef op,
+                                       const cmdmap_t& cmdmap,
+                                       PrepareCommandState& s);
+public:
 
   int validate_osd_create(
       const int32_t id,
