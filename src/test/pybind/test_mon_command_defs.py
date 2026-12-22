@@ -72,6 +72,8 @@ def sample_value(arg, index=0):
         return str(index + 1)
     if arg.type == 'CephFloat':
         return '1.5'
+    if arg.type == 'CephPgid':
+        return '1.%x' % index
     return 'x%d' % index
 
 

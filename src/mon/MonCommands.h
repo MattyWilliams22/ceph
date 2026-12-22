@@ -139,8 +139,7 @@
 
 #include "MonCommandChars.h"
 
-COMMAND("pg map name=pgid,type=CephPgid", "show mapping of pg to osds", \
-	"pg", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::PgMap)
 COMMAND("pg repeer name=pgid,type=CephPgid", "force a PG to repeer",
 	"osd", "rw")
 COMMAND("osd last-stat-seq name=id,type=CephOsdName", \
@@ -620,26 +619,15 @@ COMMAND_DEF(ceph::mon::cmd::osd::TreeFrom)
 COMMAND_DEF(ceph::mon::cmd::osd::Ls)
 COMMAND_DEF(ceph::mon::cmd::osd::GetMap)
 COMMAND_DEF(ceph::mon::cmd::osd::GetCrushMap)
-COMMAND("osd getmaxosd", "show largest OSD id", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::GetMaxOsd)
 COMMAND_DEF(ceph::mon::cmd::osd::LsTree)
 COMMAND_DEF(ceph::mon::cmd::osd::Find)
 COMMAND_DEF(ceph::mon::cmd::osd::Metadata)
-COMMAND("osd count-metadata name=property,type=CephString",
-	"count OSDs by metadata field property",
-	"osd", "r")
-COMMAND("osd versions",
-	"check running versions of OSDs",
-	"osd", "r")
-COMMAND("osd numa-status",
-	"show NUMA status of OSDs",
-	"osd", "r")
-COMMAND("osd map "
-	"name=pool,type=CephPoolname "
-	"name=object,type=CephObjectname "
-	"name=nspace,type=CephString,req=false",
-	"find pg for <object> in <pool> with [namespace]", "osd", "r")
-COMMAND_WITH_FLAG("osd lspools",
-		  "list pools", "osd", "r", FLAG(DEPRECATED))
+COMMAND_DEF(ceph::mon::cmd::osd::CountMetadata)
+COMMAND_DEF(ceph::mon::cmd::osd::Versions)
+COMMAND_DEF(ceph::mon::cmd::osd::NumaStatus)
+COMMAND_DEF(ceph::mon::cmd::osd::Map)
+COMMAND_DEF(ceph::mon::cmd::osd::LsPools)
 COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleList)
 COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleLs)
 COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleLsByClass)
@@ -838,9 +826,7 @@ COMMAND("osd set-nearfull-ratio "
 	"name=ratio,type=CephFloat,range=0.0|1.0",
 	"set usage ratio at which OSDs are marked near-full",
 	"osd", "rw")
-COMMAND("osd get-require-min-compat-client",
-        "get the minimum client version we will maintain compatibility with",
-        "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::GetRequireMinCompatClient)
 COMMAND("osd set-require-min-compat-client "
 	"name=version,type=CephString "
         "name=yes_i_really_mean_it,type=CephBool,req=false",
@@ -855,17 +841,12 @@ COMMAND("osd erasure-code-profile set "
 	"name=yes_i_really_mean_it,type=CephBool,req=false",
 	"create erasure code profile <name> with [<key[=value]> ...] pairs. Add --force to allow a stripe_unit that is not a multiple of 4096. Changing a profile that a pool uses needs --yes-i-really-mean-it (VERY DANGEROUS)",
 	"osd", "rw")
-COMMAND("osd erasure-code-profile get "
-	"name=name,type=CephString,goodchars=[A-Za-z0-9-_.]",
-	"get erasure code profile <name>",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::ErasureCodeProfileGet)
 COMMAND("osd erasure-code-profile rm "
 	"name=name,type=CephString,goodchars=[A-Za-z0-9-_.]",
 	"remove erasure code profile <name>",
 	"osd", "rw")
-COMMAND("osd erasure-code-profile ls",
-	"list all erasure code profiles",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::ErasureCodeProfileLs)
 COMMAND_DEF(ceph::mon::cmd::osd::SetFlag)
 COMMAND("osd unset "
 	"name=key,type=CephChoices,strings=full|pause|noup|nodown|"\
@@ -1073,7 +1054,7 @@ COMMAND("osd blocklist "
 	"name=expire,type=CephFloat,range=0.0,req=false",
 	"add (optionally until <expire> seconds from now) or remove <addr> from blocklist",
 	"osd", "rw")
-COMMAND("osd blocklist ls", "show blocklisted clients", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::BlocklistLs)
 COMMAND("osd blocklist clear", "clear all blocklisted clients", "osd", "rw")
 
 COMMAND_WITH_FLAG("osd blacklist "
@@ -1083,8 +1064,7 @@ COMMAND_WITH_FLAG("osd blacklist "
 	"add (optionally until <expire> seconds from now) or remove <addr> from blacklist",
 	"osd", "rw",
 	FLAG(DEPRECATED))
-COMMAND_WITH_FLAG("osd blacklist ls", "show blacklisted clients", "osd", "r",
-	FLAG(DEPRECATED))
+COMMAND_DEF(ceph::mon::cmd::osd::BlacklistLs)
 COMMAND_WITH_FLAG("osd blacklist clear", "clear all blacklisted clients", "osd", "rw",
 	FLAG(DEPRECATED))
 
@@ -1105,13 +1085,7 @@ COMMAND("osd pool force-remove-snap "
 	"[lower_snapid_bound, upper_snapid_bound) on pool <pool> in "
 	"order to cause OSDs to re-trim them.",
 	"osd", "rw")
-COMMAND("osd pool ls "
-	"name=detail,type=CephChoices,strings=detail,req=false "
-	"name=show_rule_names,type=CephBool,req=false "
-	"name=show_all,type=CephBool,req=false",
-	"list pools (with `detail` and --show-rule-names, render the "
-	"CRUSH rule by name in the text output, and add a "
-	"`crush_rule_name` field to the JSON output)", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::PoolLs)
 COMMAND("osd pool create "
         "name=pool,type=CephPoolname "
         "name=pg_num,type=CephInt,range=0,req=false "
@@ -1199,76 +1173,7 @@ COMMAND("osd pool rename "
 	"name=destpool,type=CephPoolname "
 	"name=yes_i_really_mean_it,type=CephBool,req=false",
 	"rename <srcpool> to <destpool>", "osd", "rw")
-COMMAND("osd pool get "
-	"name=pool,type=CephPoolname "
-	"name=var,type=CephChoices,strings=all"
-          "|allow_ec_optimizations"
-          "|allow_ec_overwrites"
-          "|bulk"
-          "|cache_min_evict_age"
-          "|cache_min_flush_age"
-          "|cache_target_dirty_high_ratio"
-          "|cache_target_dirty_ratio"
-          "|cache_target_full_ratio"
-          "|compression_algorithm"
-          "|compression_max_blob_size"
-          "|compression_min_blob_size"
-          "|compression_mode"
-          "|compression_required_ratio"
-          "|crimson_allow_pg_merge"
-          "|crush_rule"
-          "|csum_max_block"
-          "|csum_min_block"
-          "|csum_type"
-          "|deep_scrub_interval"
-          "|dedup_cdc_chunk_size"
-          "|dedup_chunk_algorithm"
-          "|dedup_tier"
-          "|ec_coding_shard_count"
-          "|ec_data_shard_count"
-          "|eio"
-          "|erasure_code_profile"
-          "|fast_read"
-          "|fingerprint_algorithm"
-          "|hashpspool"
-          "|hit_set_count"
-          "|hit_set_fpp"
-          "|hit_set_grade_decay_rate"
-          "|hit_set_period"
-          "|hit_set_search_last_n"
-          "|hit_set_type"
-          "|min_read_recency_for_promote"
-          "|min_size"
-          "|min_write_recency_for_promote"
-          "|nodeep-scrub"
-          "|nodelete"
-          "|nopgchange"
-          "|noscrub"
-          "|nosizechange"
-          "|num_zones"
-          "|pct_update_delay"
-          "|pg_autoscale_bias"
-          "|pg_autoscale_mode"
-          "|pg_num"
-          "|pg_num_max"
-          "|pg_num_min"
-          "|pgp_num"
-          "|read_ratio"
-          "|recovery_op_priority"
-          "|recovery_priority"
-          "|replica"
-          "|scrub_max_interval"
-          "|scrub_min_interval"
-          "|scrub_priority"
-          "|size"
-          "|supports_omap"
-          "|target_max_bytes"
-          "|target_max_objects"
-          "|target_size_bytes"
-          "|target_size_ratio"
-          "|use_gmt_hitset"
-          "|write_fadvise_dontneed",
-	"get pool parameter <var>", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::PoolGet)
 COMMAND("osd pool set "
 	"name=pool,type=CephPoolname "
  	"name=var,type=CephChoices,strings=allow_ec_optimizations"
@@ -1357,10 +1262,7 @@ COMMAND("osd pool set-quota "
 	"name=field,type=CephChoices,strings=max_objects|max_bytes "
 	"name=val,type=CephString",
 	"set object or byte limit on pool", "osd", "rw")
-COMMAND("osd pool get-quota "
-        "name=pool,type=CephPoolname ",
-        "obtain object or byte limits for pool",
-        "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::PoolGetQuota)
 COMMAND("osd pool application enable "
         "name=pool,type=CephPoolname "
         "name=app,type=CephString,goodchars=[A-Za-z0-9-_.] "
@@ -1386,16 +1288,8 @@ COMMAND("osd pool application rm "
         "name=key,type=CephString",
         "removes application <app> metadata key <key> on pool <poolname>",
         "osd", "rw")
-COMMAND("osd pool application get "
-        "name=pool,type=CephPoolname,req=false "
-        "name=app,type=CephString,req=false "
-        "name=key,type=CephString,req=false",
-        "get value of key <key> of application <app> on pool <poolname>",
-        "osd", "r")
-COMMAND("osd pool stretch show "
-        "name=pool,type=CephPoolname",
-        "show all the stretch related information for the pool",
-        "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::PoolApplicationGet)
+COMMAND_DEF(ceph::mon::cmd::osd::PoolStretchShow)
 COMMAND("osd pool stretch set "
         "name=pool,type=CephPoolname "
                 "name=peering_crush_bucket_count,type=CephInt,range=0 "
@@ -1423,9 +1317,7 @@ COMMAND("osd pool clear-availability-status "
 		"name=pool,type=CephPoolname ",
         "clear a pool's existing availability stats", 
         "osd", "r")
-COMMAND("osd utilization",
-	"get basic pg distribution stats",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::Utilization)
 COMMAND("osd force_healthy_stretch_mode " \
 	"name=yes_i_really_mean_it,type=CephBool,req=false",
 	"force a healthy stretch mode, requiring the full number of CRUSH buckets "

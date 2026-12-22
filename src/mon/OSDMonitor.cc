@@ -6267,25 +6267,42 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     };
     return OsdMapQueryHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd getmaxosd") {
-    if (f) {
-      f->open_object_section("getmaxosd");
-      f->dump_unsigned("epoch", osdmap.get_epoch());
-      f->dump_int("max_osd", osdmap.get_max_osd());
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ds << "max_osd = " << osdmap.get_max_osd() << " in epoch " << osdmap.get_epoch();
-      rdata.append(ds);
-    }
+    class GetMaxOsdHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::GetMaxOsd> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (f) {
+          f->open_object_section("getmaxosd");
+          f->dump_unsigned("epoch", osdmap.get_epoch());
+          f->dump_int("max_osd", osdmap.get_max_osd());
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ds << "max_osd = " << osdmap.get_max_osd() << " in epoch " << osdmap.get_epoch();
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return GetMaxOsdHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd utilization") {
-    string out;
-    osdmap.summarize_mapping_stats(NULL, NULL, &out, f.get());
-    if (f)
-      f->flush(rdata);
-    else
-      rdata.append(out);
-    r = 0;
-    return CommandResult::reply;
+    class UtilizationHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Utilization> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string out;
+        osdmap.summarize_mapping_stats(NULL, NULL, &out, f.get());
+        if (f)
+          f->flush(rdata);
+        else
+          rdata.append(out);
+        r = 0;
+        return CommandResult::reply;
+      }
+    };
+    return UtilizationHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix  == "osd find") {
     class FindHandler
       : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Find> {
@@ -6396,362 +6413,432 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     };
     return MetadataHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd versions") {
-    if (!f)
-      f.reset(Formatter::create("json-pretty"));
-    count_metadata("ceph_version", f.get());
-    f->flush(rdata);
-    r = 0;
+    class VersionsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Versions> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (!f)
+          f.reset(Formatter::create("json-pretty"));
+        count_metadata("ceph_version", f.get());
+        f->flush(rdata);
+        r = 0;
+        return CommandResult::reply;
+      }
+    };
+    return VersionsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd count-metadata") {
-    if (!f)
-      f.reset(Formatter::create("json-pretty"));
-    string field;
-    cmd_getval(cmdmap, "property", field);
-    count_metadata(field, f.get());
-    f->flush(rdata);
-    r = 0;
+    class CountMetadataHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CountMetadata> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (!f)
+          f.reset(Formatter::create("json-pretty"));
+        string field;
+        cmd_getval(cmdmap, "property", field);
+        count_metadata(field, f.get());
+        f->flush(rdata);
+        r = 0;
+        return CommandResult::reply;
+      }
+    };
+    return CountMetadataHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd numa-status") {
-    TextTable tbl;
-    if (f) {
-      f->open_array_section("osds");
-    } else {
-      tbl.define_column("OSD", TextTable::LEFT, TextTable::RIGHT);
-      tbl.define_column("HOST", TextTable::LEFT, TextTable::LEFT);
-      tbl.define_column("NETWORK", TextTable::RIGHT, TextTable::RIGHT);
-      tbl.define_column("STORAGE", TextTable::RIGHT, TextTable::RIGHT);
-      tbl.define_column("AFFINITY", TextTable::RIGHT, TextTable::RIGHT);
-      tbl.define_column("CPUS", TextTable::LEFT, TextTable::LEFT);
-    }
-    for (int i=0; i<osdmap.get_max_osd(); ++i) {
-      if (osdmap.exists(i)) {
-	map<string,string> m;
-	ostringstream err;
-	if (load_metadata(i, m, &err) < 0) {
-	  continue;
-	}
-	string host;
-	auto p = m.find("hostname");
-	if (p != m.end()) {
-	  host = p->second;
-	}
-	if (f) {
-	  f->open_object_section("osd");
-	  f->dump_int("osd", i);
-	  f->dump_string("host", host);
-	  for (auto n : { "network_numa_node", "objectstore_numa_node",
-		"numa_node" }) {
-	    p = m.find(n);
-	    if (p != m.end()) {
-	      f->dump_int(n, atoi(p->second.c_str()));
-	    }
-	  }
-	  for (auto n : { "network_numa_nodes", "objectstore_numa_nodes" }) {
-	    p = m.find(n);
-	    if (p != m.end()) {
-	      list<string> ls = get_str_list(p->second, ",");
-	      f->open_array_section(n);
-	      for (auto node : ls) {
-		f->dump_int("node", atoi(node.c_str()));
-	      }
-	      f->close_section();
-	    }
-	  }
-	  for (auto n : { "numa_node_cpus" }) {
-	    p = m.find(n);
-	    if (p != m.end()) {
-	      dump_cpu_list(f.get(), n, p->second);
-	    }
-	  }
-	  f->close_section();
-	} else {
-	  tbl << i;
-	  tbl << host;
-	  p = m.find("network_numa_nodes");
-	  if (p != m.end()) {
-	    tbl << p->second;
-	  } else {
-	    tbl << "-";
-	  }
-	  p = m.find("objectstore_numa_nodes");
-	  if (p != m.end()) {
-	    tbl << p->second;
-	  } else {
-	    tbl << "-";
-	  }
-	  p = m.find("numa_node");
-	  auto q = m.find("numa_node_cpus");
-	  if (p != m.end() && q != m.end()) {
-	    tbl << p->second;
-	    tbl << q->second;
-	  } else {
-	    tbl << "-";
-	    tbl << "-";
-	  }
-	  tbl << TextTable::endrow;
-	}
-      }
-    }
-    if (f) {
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      rdata.append(stringify(tbl));
-    }
-  } else if (prefix == "osd map") {
-    string poolstr, objstr, namespacestr;
-    cmd_getval(cmdmap, "pool", poolstr);
-    cmd_getval(cmdmap, "object", objstr);
-    cmd_getval(cmdmap, "nspace", namespacestr);
-
-    int64_t pool = osdmap.lookup_pg_pool_name(poolstr.c_str());
-    if (pool < 0) {
-      ss << "pool " << poolstr << " does not exist";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    object_locator_t oloc(pool, namespacestr);
-    object_t oid(objstr);
-    pg_t pgid = osdmap.object_locator_to_pg(oid, oloc);
-    pg_t mpgid = osdmap.raw_pg_to_pg(pgid);
-    vector<int> up, acting;
-    int up_p, acting_p;
-    osdmap.pg_to_up_acting_osds(mpgid, &up, &up_p, &acting, &acting_p);
-
-    string fullobjname;
-    if (!namespacestr.empty())
-      fullobjname = namespacestr + string("/") + oid.name;
-    else
-      fullobjname = oid.name;
-    if (f) {
-      f->open_object_section("osd_map");
-      f->dump_unsigned("epoch", osdmap.get_epoch());
-      f->dump_string("pool", poolstr);
-      f->dump_int("pool_id", pool);
-      f->dump_stream("objname") << fullobjname;
-      f->dump_stream("raw_pgid") << pgid;
-      f->dump_stream("pgid") << mpgid;
-      f->open_array_section("up");
-      for (vector<int>::iterator p = up.begin(); p != up.end(); ++p)
-        f->dump_int("osd", *p);
-      f->close_section();
-      f->dump_int("up_primary", up_p);
-      f->open_array_section("acting");
-      for (vector<int>::iterator p = acting.begin(); p != acting.end(); ++p)
-        f->dump_int("osd", *p);
-      f->close_section();
-      f->dump_int("acting_primary", acting_p);
-      f->close_section(); // osd_map
-      f->flush(rdata);
-    } else {
-      ds << "osdmap e" << osdmap.get_epoch()
-        << " pool '" << poolstr << "' (" << pool << ")"
-        << " object '" << fullobjname << "' ->"
-        << " pg " << pgid << " (" << mpgid << ")"
-        << " -> up (" << pg_vector_string(up) << ", p" << up_p << ") acting ("
-        << pg_vector_string(acting) << ", p" << acting_p << ")";
-      rdata.append(ds);
-    }
-
-  } else if (prefix == "pg map") {
-    pg_t pgid;
-    vector<int> up, acting;
-    r = parse_pgid(cmdmap, ss, pgid);
-    if (r < 0)
-      return CommandResult::reply;
-    pg_t mpgid = osdmap.raw_pg_to_pg(pgid);
-    osdmap.pg_to_up_acting_osds(pgid, up, acting);
-    if (f) {
-      f->open_object_section("pg_map");
-      f->dump_unsigned("epoch", osdmap.get_epoch());
-      f->dump_stream("raw_pgid") << pgid;
-      f->dump_stream("pgid") << mpgid;
-      f->open_array_section("up");
-      for (auto osd : up) {
-	f->dump_int("up_osd", osd);
-      }
-      f->close_section();
-      f->open_array_section("acting");
-      for (auto osd : acting) {
-	f->dump_int("acting_osd", osd);
-      }
-      f->close_section();
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ds << "osdmap e" << osdmap.get_epoch()
-         << " pg " << pgid << " (" << mpgid << ")"
-         << " -> up " << up << " acting " << acting;
-      rdata.append(ds);
-    }
-    return CommandResult::reply;
-
-  } else if (prefix == "osd lspools") {
-    if (f)
-      f->open_array_section("pools");
-    for (map<int64_t, pg_pool_t>::iterator p = osdmap.pools.begin();
-	 p != osdmap.pools.end();
-	 ++p) {
-      if (f) {
-	f->open_object_section("pool");
-	f->dump_int("poolnum", p->first);
-	f->dump_string("poolname", osdmap.pool_name[p->first]);
-	f->close_section();
-      } else {
-	ds << p->first << ' ' << osdmap.pool_name[p->first];
-	if (next(p) != osdmap.pools.end()) {
-	  ds << '\n';
-	}
-      }
-    }
-    if (f) {
-      f->close_section();
-      f->flush(ds);
-    }
-    rdata.append(ds);
-  } else if (prefix == "osd blocklist ls" ||
-             prefix == "osd blacklist ls") {
-    bool new_format = op->get_connection()->has_features(CEPH_FEATUREMASK_SERVER_UMBRELLA);
-    if (f) {
-      if (new_format) {
-        f->open_object_section("blocklist_info");
-      }
-      f->open_array_section("blocklist");
-    }
-    for (auto & p : osdmap.blocklist) {
-      if (f) {
-	f->open_object_section("entry");
-	f->dump_string("addr", p.first.get_legacy_str());
-	f->dump_stream("until") << p.second;
-	f->close_section();
-      } else {
-	stringstream ss;
-	string s;
-	ss << p.first << " " << p.second;
-	getline(ss, s);
-	s += "\n";
-	rdata.append(s);
-      }
-    }
-    if (f) {
-      f->close_section();
-      if (!new_format) {
-        f->flush(rdata);
-      }
-    }
-    if (f)
-      f->open_array_section("range_blocklist");
-
-    for (auto & p : osdmap.range_blocklist) {
-      if (f) {
-        f->open_object_section("entry");
-        f->dump_string("range", p.first.get_legacy_str());
-        f->dump_stream("until") << p.second;
-        f->close_section();
-      } else {
-        stringstream ss;
-        string s;
-        ss << p.first << " " << p.second;
-        getline(ss, s);
-        s += "\n";
-        rdata.append(s);
-      }
-    }
-    if (f) {
-      f->close_section();
-      if (new_format) {
-        f->close_section();
-        f->flush(ds);
-        rdata.append(ds);
-      } else {
-        f->flush(rdata);
-      }
-    }
-    if (!new_format || !f) {
-      ss << "listed " << osdmap.blocklist.size() + osdmap.range_blocklist.size() << " entries";
-    }
-  } else if (prefix == "osd pool ls") {
-    string detail;
-    cmd_getval(cmdmap, "detail", detail);
-    bool show_rule_names = false;
-    cmd_getval(cmdmap, "show_rule_names", show_rule_names);
-    bool show_all = false;
-    cmd_getval(cmdmap, "show_all", show_all);
-    if (!f && detail == "detail") {
-      ostringstream ss;
-      osdmap.print_pools(cct, ss, show_rule_names, show_all);
-      rdata.append(ss.str());
-    } else {
-      if (f)
-        f->open_array_section("pools");
-      std::vector<int64_t> displayed_pools;
-      for (auto &[pid, pdata] : osdmap.get_pools()) {
-        // Without --show-all, suppress source/intermediate pools and only
-        // show the tip of each migration chain (the target pool).
-        // With --show-all, show every pool in the chain.
-        if (!show_all && pdata.is_migration_src()) {
-          continue;
-        }
+    class NumaStatusHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::NumaStatus> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        TextTable tbl;
         if (f) {
-          if (detail == "detail") {
-            // Without --show-all, show the root pool's ID for the migration
-            // target so operators see the original pool ID that clients still
-            // reference.  With --show-all, every pool uses its own real ID.
-            int64_t display_pid = pid;
-            if (!show_all && osdmap.is_pool_migration_target(pid)) {
-              for (auto &[scan_pid, scan_pool] : osdmap.get_pools()) {
-                if (scan_pool.migration_target.has_value() &&
-                    *scan_pool.migration_target == pid &&
-                    scan_pid < display_pid) {
-                  display_pid = scan_pid;
+          f->open_array_section("osds");
+        } else {
+          tbl.define_column("OSD", TextTable::LEFT, TextTable::RIGHT);
+          tbl.define_column("HOST", TextTable::LEFT, TextTable::LEFT);
+          tbl.define_column("NETWORK", TextTable::RIGHT, TextTable::RIGHT);
+          tbl.define_column("STORAGE", TextTable::RIGHT, TextTable::RIGHT);
+          tbl.define_column("AFFINITY", TextTable::RIGHT, TextTable::RIGHT);
+          tbl.define_column("CPUS", TextTable::LEFT, TextTable::LEFT);
+        }
+        for (int i=0; i<osdmap.get_max_osd(); ++i) {
+          if (osdmap.exists(i)) {
+            map<string,string> m;
+            ostringstream err;
+            if (load_metadata(i, m, &err) < 0) {
+              continue;
+            }
+            string host;
+            auto p = m.find("hostname");
+            if (p != m.end()) {
+              host = p->second;
+            }
+            if (f) {
+              f->open_object_section("osd");
+              f->dump_int("osd", i);
+              f->dump_string("host", host);
+              for (auto n : { "network_numa_node", "objectstore_numa_node",
+                    "numa_node" }) {
+                p = m.find(n);
+                if (p != m.end()) {
+                  f->dump_int(n, atoi(p->second.c_str()));
                 }
               }
+              for (auto n : { "network_numa_nodes", "objectstore_numa_nodes" }) {
+                p = m.find(n);
+                if (p != m.end()) {
+                  list<string> ls = get_str_list(p->second, ",");
+                  f->open_array_section(n);
+                  for (auto node : ls) {
+                    f->dump_int("node", atoi(node.c_str()));
+                  }
+                  f->close_section();
+                }
+              }
+              for (auto n : { "numa_node_cpus" }) {
+                p = m.find(n);
+                if (p != m.end()) {
+                  dump_cpu_list(f.get(), n, p->second);
+                }
+              }
+              f->close_section();
+            } else {
+              tbl << i;
+              tbl << host;
+              p = m.find("network_numa_nodes");
+              if (p != m.end()) {
+                tbl << p->second;
+              } else {
+                tbl << "-";
+              }
+              p = m.find("objectstore_numa_nodes");
+              if (p != m.end()) {
+                tbl << p->second;
+              } else {
+                tbl << "-";
+              }
+              p = m.find("numa_node");
+              auto q = m.find("numa_node_cpus");
+              if (p != m.end() && q != m.end()) {
+                tbl << p->second;
+                tbl << q->second;
+              } else {
+                tbl << "-";
+                tbl << "-";
+              }
+              tbl << TextTable::endrow;
             }
+          }
+        }
+        if (f) {
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          rdata.append(stringify(tbl));
+        }
+        return CommandResult::reply;
+      }
+    };
+    return NumaStatusHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd map") {
+    class MapHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Map> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string poolstr, objstr, namespacestr;
+        cmd_getval(cmdmap, "pool", poolstr);
+        cmd_getval(cmdmap, "object", objstr);
+        cmd_getval(cmdmap, "nspace", namespacestr);
+
+        int64_t pool = osdmap.lookup_pg_pool_name(poolstr.c_str());
+        if (pool < 0) {
+          ss << "pool " << poolstr << " does not exist";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        object_locator_t oloc(pool, namespacestr);
+        object_t oid(objstr);
+        pg_t pgid = osdmap.object_locator_to_pg(oid, oloc);
+        pg_t mpgid = osdmap.raw_pg_to_pg(pgid);
+        vector<int> up, acting;
+        int up_p, acting_p;
+        osdmap.pg_to_up_acting_osds(mpgid, &up, &up_p, &acting, &acting_p);
+
+        string fullobjname;
+        if (!namespacestr.empty())
+          fullobjname = namespacestr + string("/") + oid.name;
+        else
+          fullobjname = oid.name;
+        if (f) {
+          f->open_object_section("osd_map");
+          f->dump_unsigned("epoch", osdmap.get_epoch());
+          f->dump_string("pool", poolstr);
+          f->dump_int("pool_id", pool);
+          f->dump_stream("objname") << fullobjname;
+          f->dump_stream("raw_pgid") << pgid;
+          f->dump_stream("pgid") << mpgid;
+          f->open_array_section("up");
+          for (vector<int>::iterator p = up.begin(); p != up.end(); ++p)
+            f->dump_int("osd", *p);
+          f->close_section();
+          f->dump_int("up_primary", up_p);
+          f->open_array_section("acting");
+          for (vector<int>::iterator p = acting.begin(); p != acting.end(); ++p)
+            f->dump_int("osd", *p);
+          f->close_section();
+          f->dump_int("acting_primary", acting_p);
+          f->close_section(); // osd_map
+          f->flush(rdata);
+        } else {
+          ds << "osdmap e" << osdmap.get_epoch()
+            << " pool '" << poolstr << "' (" << pool << ")"
+            << " object '" << fullobjname << "' ->"
+            << " pg " << pgid << " (" << mpgid << ")"
+            << " -> up (" << pg_vector_string(up) << ", p" << up_p << ") acting ("
+            << pg_vector_string(acting) << ", p" << acting_p << ")";
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return MapHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "pg map") {
+    class PgMapHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::PgMap> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        pg_t pgid;
+        vector<int> up, acting;
+        r = parse_pgid(cmdmap, ss, pgid);
+        if (r < 0)
+          return CommandResult::reply;
+        pg_t mpgid = osdmap.raw_pg_to_pg(pgid);
+        osdmap.pg_to_up_acting_osds(pgid, up, acting);
+        if (f) {
+          f->open_object_section("pg_map");
+          f->dump_unsigned("epoch", osdmap.get_epoch());
+          f->dump_stream("raw_pgid") << pgid;
+          f->dump_stream("pgid") << mpgid;
+          f->open_array_section("up");
+          for (auto osd : up) {
+            f->dump_int("up_osd", osd);
+          }
+          f->close_section();
+          f->open_array_section("acting");
+          for (auto osd : acting) {
+            f->dump_int("acting_osd", osd);
+          }
+          f->close_section();
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ds << "osdmap e" << osdmap.get_epoch()
+             << " pg " << pgid << " (" << mpgid << ")"
+             << " -> up " << up << " acting " << acting;
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return PgMapHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd lspools") {
+    class LsPoolsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::LsPools> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (f)
+          f->open_array_section("pools");
+        for (map<int64_t, pg_pool_t>::iterator p = osdmap.pools.begin();
+             p != osdmap.pools.end();
+             ++p) {
+          if (f) {
             f->open_object_section("pool");
-            f->dump_int("pool_id", display_pid);
-            f->dump_string("pool_name", osdmap.get_pool_name(pid));
-            pdata.dump(f.get(), osdmap.crush.get(), show_rule_names);
-            osdmap.dump_read_balance_score(cct, pid, pdata, f.get());
+            f->dump_int("poolnum", p->first);
+            f->dump_string("poolname", osdmap.pool_name[p->first]);
             f->close_section();
           } else {
-            f->dump_string("pool_name", osdmap.get_pool_name(pid));
-          }
-        } else if (show_all) {
-          if (std::find(displayed_pools.begin(), displayed_pools.end(), pid) !=
-              displayed_pools.end()) {
-            continue; // already shown as part of a migration chain
-          }
-          auto check_id = pdata.migration_target.value_or(pid);
-          // all the pools in the migration chain that ends at check_id
-          std::vector<int64_t> cascade;
-          for (auto &[pool_id, pool_data] : osdmap.get_pools()) {
-            if (pool_data.migration_target == check_id) {
-              cascade.push_back(pool_id);
+            ds << p->first << ' ' << osdmap.pool_name[p->first];
+            if (next(p) != osdmap.pools.end()) {
+              ds << '\n';
             }
           }
-          if (cascade.empty()) {
-            // not part of a migration chain, so it is only shown once
-            rdata.append(osdmap.get_pool_name(pid) + "\n");
-          } else {
-            // the root unindented, then the rest of the chain indented,
-            // ending with the current target pool
-            rdata.append(osdmap.get_pool_name(cascade.front()) + "\n");
-            displayed_pools.push_back(cascade.front());
-            for (size_t i = 1; i < cascade.size(); i++) {
-              rdata.append("    " + osdmap.get_pool_name(cascade[i]) + "\n");
-              displayed_pools.push_back(cascade[i]);
-            }
-            rdata.append("    " + osdmap.get_pool_name(check_id) + "\n");
-            displayed_pools.push_back(check_id);
-          }
-        } else {
-          rdata.append(osdmap.get_pool_name(pid) + "\n");
         }
+        if (f) {
+          f->close_section();
+          f->flush(ds);
+        }
+        rdata.append(ds);
+        return CommandResult::reply;
       }
-      if (f) {
-        f->close_section();
-        f->flush(rdata);
-      }
-    }
+    };
+    return LsPoolsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd blocklist ls" ||
+             prefix == "osd blacklist ls") {
+    class BlocklistLsHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::BlocklistLs,
+          ceph::mon::cmd::osd::BlacklistLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        bool new_format = op->get_connection()->has_features(CEPH_FEATUREMASK_SERVER_UMBRELLA);
+        if (f) {
+          if (new_format) {
+            f->open_object_section("blocklist_info");
+          }
+          f->open_array_section("blocklist");
+        }
+        for (auto & p : osdmap.blocklist) {
+          if (f) {
+            f->open_object_section("entry");
+            f->dump_string("addr", p.first.get_legacy_str());
+            f->dump_stream("until") << p.second;
+            f->close_section();
+          } else {
+            stringstream ss;
+            string s;
+            ss << p.first << " " << p.second;
+            getline(ss, s);
+            s += "\n";
+            rdata.append(s);
+          }
+        }
+        if (f) {
+          f->close_section();
+          if (!new_format) {
+            f->flush(rdata);
+          }
+        }
+        if (f)
+          f->open_array_section("range_blocklist");
 
+        for (auto & p : osdmap.range_blocklist) {
+          if (f) {
+            f->open_object_section("entry");
+            f->dump_string("range", p.first.get_legacy_str());
+            f->dump_stream("until") << p.second;
+            f->close_section();
+          } else {
+            stringstream ss;
+            string s;
+            ss << p.first << " " << p.second;
+            getline(ss, s);
+            s += "\n";
+            rdata.append(s);
+          }
+        }
+        if (f) {
+          f->close_section();
+          if (new_format) {
+            f->close_section();
+            f->flush(ds);
+            rdata.append(ds);
+          } else {
+            f->flush(rdata);
+          }
+        }
+        if (!new_format || !f) {
+          ss << "listed " << osdmap.blocklist.size() + osdmap.range_blocklist.size() << " entries";
+        }
+        return CommandResult::reply;
+      }
+    };
+    return BlocklistLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd pool ls") {
+    class PoolLsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::PoolLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string detail;
+        cmd_getval(cmdmap, "detail", detail);
+        bool show_rule_names = false;
+        cmd_getval(cmdmap, "show_rule_names", show_rule_names);
+        bool show_all = false;
+        cmd_getval(cmdmap, "show_all", show_all);
+        if (!f && detail == "detail") {
+          ostringstream ss;
+          osdmap.print_pools(cct, ss, show_rule_names, show_all);
+          rdata.append(ss.str());
+        } else {
+          if (f)
+            f->open_array_section("pools");
+          std::vector<int64_t> displayed_pools;
+          for (auto &[pid, pdata] : osdmap.get_pools()) {
+            // Without --show-all, suppress source/intermediate pools and only
+            // show the tip of each migration chain (the target pool).
+            // With --show-all, show every pool in the chain.
+            if (!show_all && pdata.is_migration_src()) {
+              continue;
+            }
+            if (f) {
+              if (detail == "detail") {
+                // Without --show-all, show the root pool's ID for the migration
+                // target so operators see the original pool ID that clients still
+                // reference.  With --show-all, every pool uses its own real ID.
+                int64_t display_pid = pid;
+                if (!show_all && osdmap.is_pool_migration_target(pid)) {
+                  for (auto &[scan_pid, scan_pool] : osdmap.get_pools()) {
+                    if (scan_pool.migration_target.has_value() &&
+                        *scan_pool.migration_target == pid &&
+                        scan_pid < display_pid) {
+                      display_pid = scan_pid;
+                    }
+                  }
+                }
+                f->open_object_section("pool");
+                f->dump_int("pool_id", display_pid);
+                f->dump_string("pool_name", osdmap.get_pool_name(pid));
+                pdata.dump(f.get(), osdmap.crush.get(), show_rule_names);
+                osdmap.dump_read_balance_score(cct, pid, pdata, f.get());
+                f->close_section();
+              } else {
+                f->dump_string("pool_name", osdmap.get_pool_name(pid));
+              }
+            } else if (show_all) {
+              if (std::find(displayed_pools.begin(), displayed_pools.end(), pid) !=
+                  displayed_pools.end()) {
+                continue; // already shown as part of a migration chain
+              }
+              auto check_id = pdata.migration_target.value_or(pid);
+              // all the pools in the migration chain that ends at check_id
+              std::vector<int64_t> cascade;
+              for (auto &[pool_id, pool_data] : osdmap.get_pools()) {
+                if (pool_data.migration_target == check_id) {
+                  cascade.push_back(pool_id);
+                }
+              }
+              if (cascade.empty()) {
+                // not part of a migration chain, so it is only shown once
+                rdata.append(osdmap.get_pool_name(pid) + "\n");
+              } else {
+                // the root unindented, then the rest of the chain indented,
+                // ending with the current target pool
+                rdata.append(osdmap.get_pool_name(cascade.front()) + "\n");
+                displayed_pools.push_back(cascade.front());
+                for (size_t i = 1; i < cascade.size(); i++) {
+                  rdata.append("    " + osdmap.get_pool_name(cascade[i]) + "\n");
+                  displayed_pools.push_back(cascade[i]);
+                }
+                rdata.append("    " + osdmap.get_pool_name(check_id) + "\n");
+                displayed_pools.push_back(check_id);
+              }
+            } else {
+              rdata.append(osdmap.get_pool_name(pid) + "\n");
+            }
+          }
+          if (f) {
+            f->close_section();
+            f->flush(rdata);
+          }
+        }
+        return CommandResult::reply;
+      }
+    };
+    return PoolLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd crush get-tunable") {
     class CrushGetTunableHandler
       : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushGetTunable> {
@@ -6784,669 +6871,696 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     };
     return CrushGetTunableHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd pool stretch show") {
-    string poolstr;
-    cmd_getval(cmdmap, "pool", poolstr);
-    int64_t pool = osdmap.lookup_pg_pool_name(poolstr);
-    if (pool < 0) {
-      ss << "unrecognized pool '" << poolstr << "'";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    const pg_pool_t *p = osdmap.get_pg_pool(pool);
-
-    if (!p->is_stretch_pool()) {
-      ss << poolstr << " " << " is not a stretch pool.";
-      r = -ENOENT;
-      return CommandResult::reply;
-    } else {
-      if (f) {
-        f->open_object_section("pool");
-        f->dump_string("pool", poolstr);
-        f->dump_int("pool_id", pool);
-        f->dump_bool("is_stretch_pool", p->is_stretch_pool());
-        f->dump_int("peering_crush_bucket_count", p->peering_crush_bucket_count);
-        f->dump_int("peering_crush_bucket_target", p->peering_crush_bucket_target);
-        f->dump_string("peering_crush_bucket_barrier", stringify(osdmap.crush->get_type_name(p->peering_crush_bucket_barrier)));
-        if (osdmap.crush->rule_exists(p->get_crush_rule())) {
-          f->dump_string("crush_rule", osdmap.crush->get_rule_name(p->get_crush_rule()));
-        } else {
-          f->dump_string("crush_rule", stringify(p->get_crush_rule()));
-          // warn if the rule does not exist
-          mon.clog->warn() << "preprocess_command" << " pool " << poolstr << " crush rule " << stringify(p->get_crush_rule()) << " does not exist";
+    class PoolStretchShowHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::PoolStretchShow> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string poolstr;
+        cmd_getval(cmdmap, "pool", poolstr);
+        int64_t pool = osdmap.lookup_pg_pool_name(poolstr);
+        if (pool < 0) {
+          ss << "unrecognized pool '" << poolstr << "'";
+          r = -ENOENT;
+          return CommandResult::reply;
         }
-        f->dump_int("size", p->get_size());
-        f->dump_int("min_size", p->get_min_size());
-        f->close_section();
-        f->flush(rdata);
-      } else {
-        stringstream ss;
-        ss << "pool: " << poolstr << "\n";
-        ss << "pool_id: " << pool << "\n";
-        ss << "is_stretch_pool: " << p->is_stretch_pool() << "\n";
-        ss << "peering_crush_bucket_count: " << p->peering_crush_bucket_count << "\n";
-        ss << "peering_crush_bucket_target: " << p->peering_crush_bucket_target << "\n";
-        ss << "peering_crush_bucket_barrier: " << osdmap.crush->get_type_name(p->peering_crush_bucket_barrier) << "\n";
-        if (osdmap.crush->rule_exists(p->get_crush_rule())) {
-          ss << "crush_rule: " << osdmap.crush->get_rule_name(p->get_crush_rule()) << "\n";
+        const pg_pool_t *p = osdmap.get_pg_pool(pool);
+
+        if (!p->is_stretch_pool()) {
+          ss << poolstr << " " << " is not a stretch pool.";
+          r = -ENOENT;
+          return CommandResult::reply;
         } else {
-          ss << "crush_rule: " << p->get_crush_rule() << "\n";
-          // warn if the rule does not exist
-          mon.clog->warn() << "preprocess_command" << " pool " << poolstr << " crush rule " << stringify(p->get_crush_rule()) << " does not exist";
-        }
-        ss << "size: " << p->get_size() << "\n";
-        ss << "min_size: " << p->get_min_size() << "\n";
-        rdata.append(ss.str());
-      }
-    }
-    r = 0;
-  } else if (prefix == "osd pool get") {
-    string poolstr;
-    cmd_getval(cmdmap, "pool", poolstr);
-    int64_t pool = osdmap.lookup_pg_pool_name(poolstr.c_str());
-    if (pool < 0) {
-      ss << "unrecognized pool '" << poolstr << "'";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-
-    const pg_pool_t *p = osdmap.get_pg_pool(pool);
-    string var;
-    cmd_getval(cmdmap, "var", var);
-
-    typedef std::map<std::string, osd_pool_get_choices> choices_map_t;
-    const choices_map_t ALL_CHOICES = {
-      {"size", SIZE},
-      {"min_size", MIN_SIZE},
-      {"pg_num", PG_NUM}, {"pgp_num", PGP_NUM},
-      {"crush_rule", CRUSH_RULE},
-      {"hashpspool", HASHPSPOOL},
-      {"eio", POOL_EIO},
-      {"allow_ec_overwrites", EC_OVERWRITES}, {"nodelete", NODELETE},
-      {"nopgchange", NOPGCHANGE}, {"nosizechange", NOSIZECHANGE},
-      {"noscrub", NOSCRUB}, {"nodeep-scrub", NODEEP_SCRUB},
-      {"write_fadvise_dontneed", WRITE_FADVISE_DONTNEED},
-      {"hit_set_type", HIT_SET_TYPE}, {"hit_set_period", HIT_SET_PERIOD},
-      {"hit_set_count", HIT_SET_COUNT}, {"hit_set_fpp", HIT_SET_FPP},
-      {"use_gmt_hitset", USE_GMT_HITSET},
-      {"target_max_objects", TARGET_MAX_OBJECTS},
-      {"target_max_bytes", TARGET_MAX_BYTES},
-      {"cache_target_dirty_ratio", CACHE_TARGET_DIRTY_RATIO},
-      {"cache_target_dirty_high_ratio", CACHE_TARGET_DIRTY_HIGH_RATIO},
-      {"cache_target_full_ratio", CACHE_TARGET_FULL_RATIO},
-      {"cache_min_flush_age", CACHE_MIN_FLUSH_AGE},
-      {"cache_min_evict_age", CACHE_MIN_EVICT_AGE},
-      {"erasure_code_profile", ERASURE_CODE_PROFILE},
-      {"min_read_recency_for_promote", MIN_READ_RECENCY_FOR_PROMOTE},
-      {"min_write_recency_for_promote", MIN_WRITE_RECENCY_FOR_PROMOTE},
-      {"fast_read", FAST_READ},
-      {"hit_set_grade_decay_rate", HIT_SET_GRADE_DECAY_RATE},
-      {"hit_set_search_last_n", HIT_SET_SEARCH_LAST_N},
-      {"scrub_min_interval", SCRUB_MIN_INTERVAL},
-      {"scrub_max_interval", SCRUB_MAX_INTERVAL},
-      {"deep_scrub_interval", DEEP_SCRUB_INTERVAL},
-      {"recovery_priority", RECOVERY_PRIORITY},
-      {"recovery_op_priority", RECOVERY_OP_PRIORITY},
-      {"scrub_priority", SCRUB_PRIORITY},
-      {"compression_mode", COMPRESSION_MODE},
-      {"compression_algorithm", COMPRESSION_ALGORITHM},
-      {"compression_required_ratio", COMPRESSION_REQUIRED_RATIO},
-      {"compression_max_blob_size", COMPRESSION_MAX_BLOB_SIZE},
-      {"compression_min_blob_size", COMPRESSION_MIN_BLOB_SIZE},
-      {"csum_type", CSUM_TYPE},
-      {"csum_max_block", CSUM_MAX_BLOCK},
-      {"csum_min_block", CSUM_MIN_BLOCK},
-      {"fingerprint_algorithm", FINGERPRINT_ALGORITHM},
-      {"pg_autoscale_mode", PG_AUTOSCALE_MODE},
-      {"pg_num_min", PG_NUM_MIN},
-      {"pg_num_max", PG_NUM_MAX},
-      {"target_size_bytes", TARGET_SIZE_BYTES},
-      {"target_size_ratio", TARGET_SIZE_RATIO},
-      {"pg_autoscale_bias", PG_AUTOSCALE_BIAS},
-      {"dedup_tier", DEDUP_TIER},
-      {"dedup_chunk_algorithm", DEDUP_CHUNK_ALGORITHM},
-      {"dedup_cdc_chunk_size", DEDUP_CDC_CHUNK_SIZE},
-      {"bulk", BULK},
-      {"read_ratio", READ_RATIO},
-      {"allow_ec_optimizations", EC_OPTIMIZATIONS},
-      {"ec_data_shard_count", EC_DATA_SHARD_COUNT},
-      {"ec_coding_shard_count", EC_CODING_SHARD_COUNT},
-      {"supports_omap", SUPPORTS_OMAP},
-      {"num_zones", NUM_ZONES},
-      {"replica", REPLICA},
-    };
-
-    typedef std::set<osd_pool_get_choices> choices_set_t;
-
-    const choices_set_t ONLY_TIER_CHOICES = {
-      HIT_SET_TYPE, HIT_SET_PERIOD, HIT_SET_COUNT, HIT_SET_FPP,
-      TARGET_MAX_OBJECTS, TARGET_MAX_BYTES, CACHE_TARGET_FULL_RATIO,
-      CACHE_TARGET_DIRTY_RATIO, CACHE_TARGET_DIRTY_HIGH_RATIO,
-      CACHE_MIN_FLUSH_AGE, CACHE_MIN_EVICT_AGE,
-      MIN_READ_RECENCY_FOR_PROMOTE,
-      MIN_WRITE_RECENCY_FOR_PROMOTE,
-      HIT_SET_GRADE_DECAY_RATE, HIT_SET_SEARCH_LAST_N
-    };
-    const choices_set_t ONLY_ERASURE_CHOICES = {
-      EC_OVERWRITES, ERASURE_CODE_PROFILE, EC_OPTIMIZATIONS,
-      EC_DATA_SHARD_COUNT, EC_CODING_SHARD_COUNT
-    };
-    const choices_set_t ONLY_REPLICA_CHOICES = {
-      READ_RATIO
-    };
-
-    choices_set_t selected_choices;
-    if (var == "all") {
-      for(choices_map_t::const_iterator it = ALL_CHOICES.begin();
-	  it != ALL_CHOICES.end(); ++it) {
-	selected_choices.insert(it->second);
-      }
-
-      if(!p->is_tier()) {
-	selected_choices = subtract_second_from_first(selected_choices,
-						      ONLY_TIER_CHOICES);
-      }
-
-      if(!p->is_erasure()) {
-	selected_choices = subtract_second_from_first(selected_choices,
-						      ONLY_ERASURE_CHOICES);
-      }
-      if(!p->is_replicated()) {
-        selected_choices = subtract_second_from_first(selected_choices,
-						      ONLY_REPLICA_CHOICES);
-      }
-    } else /* var != "all" */  {
-      choices_map_t::const_iterator found = ALL_CHOICES.find(var);
-      if (found == ALL_CHOICES.end()) {
-        ss << "pool '" << poolstr
-	       << "': invalid variable: '" << var << "'";
-        r = -EINVAL;
-        return CommandResult::reply;
-      }
-
-      osd_pool_get_choices selected = found->second;
-
-      if (!p->is_tier() &&
-	  ONLY_TIER_CHOICES.find(selected) != ONLY_TIER_CHOICES.end()) {
-	ss << "pool '" << poolstr
-	   << "' is not a tier pool: variable not applicable";
-	r = -EACCES;
-	return CommandResult::reply;
-      }
-
-      if (!p->is_erasure() &&
-	  ONLY_ERASURE_CHOICES.find(selected)
-	  != ONLY_ERASURE_CHOICES.end()) {
-	ss << "pool '" << poolstr
-	   << "' is not a erasure pool: variable not applicable";
-	r = -EACCES;
-	return CommandResult::reply;
-      }
-
-      if (!p->is_replicated() &&
-	  ONLY_REPLICA_CHOICES.find(selected)
-	  != ONLY_REPLICA_CHOICES.end()) {
-	ss << "pool '" << poolstr
-	   << "' is not a replicated pool: variable not applicable";
-	r = -EACCES;
-	return CommandResult::reply;
-      }
-
-      if (pool_opts_t::is_opt_name(var) &&
-	  !p->opts.is_set(pool_opts_t::get_opt_desc(var).key)) {
-	ss << "option '" << var << "' is not set on pool '" << poolstr << "'";
-	r = -ENOENT;
-	return CommandResult::reply;
-      }
-
-      selected_choices.insert(selected);
-    }
-
-    if (f) {
-      f->open_object_section("pool");
-      f->dump_string("pool", poolstr);
-      f->dump_int("pool_id", pool);
-      for(choices_set_t::const_iterator it = selected_choices.begin();
-	  it != selected_choices.end(); ++it) {
-	choices_map_t::const_iterator i;
-        for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
-          if (i->second == *it) {
-            break;
+          if (f) {
+            f->open_object_section("pool");
+            f->dump_string("pool", poolstr);
+            f->dump_int("pool_id", pool);
+            f->dump_bool("is_stretch_pool", p->is_stretch_pool());
+            f->dump_int("peering_crush_bucket_count", p->peering_crush_bucket_count);
+            f->dump_int("peering_crush_bucket_target", p->peering_crush_bucket_target);
+            f->dump_string("peering_crush_bucket_barrier", stringify(osdmap.crush->get_type_name(p->peering_crush_bucket_barrier)));
+            if (osdmap.crush->rule_exists(p->get_crush_rule())) {
+              f->dump_string("crush_rule", osdmap.crush->get_rule_name(p->get_crush_rule()));
+            } else {
+              f->dump_string("crush_rule", stringify(p->get_crush_rule()));
+              // warn if the rule does not exist
+              mon.clog->warn() << "preprocess_command" << " pool " << poolstr << " crush rule " << stringify(p->get_crush_rule()) << " does not exist";
+            }
+            f->dump_int("size", p->get_size());
+            f->dump_int("min_size", p->get_min_size());
+            f->close_section();
+            f->flush(rdata);
+          } else {
+            stringstream ss;
+            ss << "pool: " << poolstr << "\n";
+            ss << "pool_id: " << pool << "\n";
+            ss << "is_stretch_pool: " << p->is_stretch_pool() << "\n";
+            ss << "peering_crush_bucket_count: " << p->peering_crush_bucket_count << "\n";
+            ss << "peering_crush_bucket_target: " << p->peering_crush_bucket_target << "\n";
+            ss << "peering_crush_bucket_barrier: " << osdmap.crush->get_type_name(p->peering_crush_bucket_barrier) << "\n";
+            if (osdmap.crush->rule_exists(p->get_crush_rule())) {
+              ss << "crush_rule: " << osdmap.crush->get_rule_name(p->get_crush_rule()) << "\n";
+            } else {
+              ss << "crush_rule: " << p->get_crush_rule() << "\n";
+              // warn if the rule does not exist
+              mon.clog->warn() << "preprocess_command" << " pool " << poolstr << " crush rule " << stringify(p->get_crush_rule()) << " does not exist";
+            }
+            ss << "size: " << p->get_size() << "\n";
+            ss << "min_size: " << p->get_min_size() << "\n";
+            rdata.append(ss.str());
           }
         }
-        ceph_assert(i != ALL_CHOICES.end());
-	switch(*it) {
-	  case PG_NUM:
-	    f->dump_int("pg_num", p->get_pg_num());
-	    break;
-	  case PGP_NUM:
-	    f->dump_int("pgp_num", p->get_pgp_num());
-	    break;
-	  case SIZE:
-	    f->dump_int("size", p->get_size());
-	    break;
-	  case MIN_SIZE:
-	    f->dump_int("min_size", p->get_min_size());
-	    break;
-	  case CRUSH_RULE:
-	    if (osdmap.crush->rule_exists(p->get_crush_rule())) {
-	      f->dump_string("crush_rule", osdmap.crush->get_rule_name(
-			       p->get_crush_rule()));
-	    } else {
-	      f->dump_string("crush_rule", stringify(p->get_crush_rule()));
-	    }
-	    break;
-	  case EC_OVERWRITES:
-	    f->dump_bool("allow_ec_overwrites",
-                         p->has_flag(pg_pool_t::FLAG_EC_OVERWRITES));
-	    break;
-	  case PG_AUTOSCALE_MODE:
-	    f->dump_string("pg_autoscale_mode",
-			   pg_pool_t::get_pg_autoscale_mode_name(
-			     p->pg_autoscale_mode));
-	    break;
-	  case HASHPSPOOL:
-	  case POOL_EIO:
-	  case NODELETE:
-	  case BULK:
-	  case NOPGCHANGE:
-	  case NOSIZECHANGE:
-	  case WRITE_FADVISE_DONTNEED:
-	  case NOSCRUB:
-	  case NODEEP_SCRUB:
-	    f->dump_bool(i->first.c_str(),
-			   p->has_flag(pg_pool_t::get_flag_by_name(i->first)));
-	    break;
-	  case HIT_SET_PERIOD:
-	    f->dump_int("hit_set_period", p->hit_set_period);
-	    break;
-	  case HIT_SET_COUNT:
-	    f->dump_int("hit_set_count", p->hit_set_count);
-	    break;
-	  case HIT_SET_TYPE:
-	    f->dump_string("hit_set_type",
-			   HitSet::get_type_name(p->hit_set_params.get_type()));
-	    break;
-	  case HIT_SET_FPP:
-	    {
-	      if (p->hit_set_params.get_type() == HitSet::TYPE_BLOOM) {
-		BloomHitSet::Params *bloomp =
-		  static_cast<BloomHitSet::Params*>(p->hit_set_params.impl.get());
-		f->dump_float("hit_set_fpp", bloomp->get_fpp());
-	      } else if(var != "all") {
-		f->close_section();
-		ss << "hit set is not of type Bloom; " <<
-		  "invalid to get a false positive rate!";
-		r = -EINVAL;
-		return CommandResult::reply;
-	      }
-	    }
-	    break;
-	  case USE_GMT_HITSET:
-	    f->dump_bool("use_gmt_hitset", p->use_gmt_hitset);
-	    break;
-	  case TARGET_MAX_OBJECTS:
-	    f->dump_unsigned("target_max_objects", p->target_max_objects);
-	    break;
-	  case TARGET_MAX_BYTES:
-	    f->dump_unsigned("target_max_bytes", p->target_max_bytes);
-	    break;
-	  case CACHE_TARGET_DIRTY_RATIO:
-	    f->dump_unsigned("cache_target_dirty_ratio_micro",
-			     p->cache_target_dirty_ratio_micro);
-	    f->dump_float("cache_target_dirty_ratio",
-			  ((float)p->cache_target_dirty_ratio_micro/1000000));
-	    break;
-	  case CACHE_TARGET_DIRTY_HIGH_RATIO:
-	    f->dump_unsigned("cache_target_dirty_high_ratio_micro",
-			     p->cache_target_dirty_high_ratio_micro);
-	    f->dump_float("cache_target_dirty_high_ratio",
-			  ((float)p->cache_target_dirty_high_ratio_micro/1000000));
-	    break;
-	  case CACHE_TARGET_FULL_RATIO:
-	    f->dump_unsigned("cache_target_full_ratio_micro",
-			     p->cache_target_full_ratio_micro);
-	    f->dump_float("cache_target_full_ratio",
-			  ((float)p->cache_target_full_ratio_micro/1000000));
-	    break;
-	  case CACHE_MIN_FLUSH_AGE:
-	    f->dump_unsigned("cache_min_flush_age", p->cache_min_flush_age);
-	    break;
-	  case CACHE_MIN_EVICT_AGE:
-	    f->dump_unsigned("cache_min_evict_age", p->cache_min_evict_age);
-	    break;
-	  case ERASURE_CODE_PROFILE:
-	    f->dump_string("erasure_code_profile", p->erasure_code_profile);
-	    break;
-	  case MIN_READ_RECENCY_FOR_PROMOTE:
-	    f->dump_int("min_read_recency_for_promote",
-			p->min_read_recency_for_promote);
-	    break;
-	  case MIN_WRITE_RECENCY_FOR_PROMOTE:
-	    f->dump_int("min_write_recency_for_promote",
-			p->min_write_recency_for_promote);
-	    break;
-          case FAST_READ:
-            f->dump_int("fast_read", p->fast_read);
-            break;
-	  case HIT_SET_GRADE_DECAY_RATE:
-	    f->dump_int("hit_set_grade_decay_rate",
-			p->hit_set_grade_decay_rate);
-	    break;
-	  case HIT_SET_SEARCH_LAST_N:
-	    f->dump_int("hit_set_search_last_n",
-			p->hit_set_search_last_n);
-	    break;
-	  case SCRUB_MIN_INTERVAL:
-	  case SCRUB_MAX_INTERVAL:
-	  case DEEP_SCRUB_INTERVAL:
-          case RECOVERY_PRIORITY:
-          case RECOVERY_OP_PRIORITY:
-          case SCRUB_PRIORITY:
-	  case COMPRESSION_MODE:
-	  case COMPRESSION_ALGORITHM:
-	  case COMPRESSION_REQUIRED_RATIO:
-	  case COMPRESSION_MAX_BLOB_SIZE:
-	  case COMPRESSION_MIN_BLOB_SIZE:
-	  case CSUM_TYPE:
-	  case CSUM_MAX_BLOCK:
-	  case CSUM_MIN_BLOCK:
-	  case FINGERPRINT_ALGORITHM:
-	  case PG_NUM_MIN:
-	  case PG_NUM_MAX:
-	  case TARGET_SIZE_BYTES:
-	  case TARGET_SIZE_RATIO:
-	  case PG_AUTOSCALE_BIAS:
-	  case DEDUP_TIER:
-	  case DEDUP_CHUNK_ALGORITHM:
-	  case DEDUP_CDC_CHUNK_SIZE:
-          case READ_RATIO:
-	    {
-	      pool_opts_t::key_t key = pool_opts_t::get_opt_desc(i->first).key;
-	      if (p->opts.is_set(key)) {
-		if(*it == CSUM_TYPE) {
-		  int64_t val;
-		  p->opts.get(pool_opts_t::CSUM_TYPE, &val);
-		  f->dump_string(i->first.c_str(), Checksummer::get_csum_type_string(val));
-		} else {
-		  p->opts.dump(i->first, f.get());
-		}
-	      }
-	    }
-            break;
-	  case EC_OPTIMIZATIONS:
-	    f->dump_bool("allow_ec_optimizations",
-			 p->has_flag(pg_pool_t::FLAG_EC_OPTIMIZATIONS));
-            break;
-          case EC_DATA_SHARD_COUNT:
-            f->dump_unsigned("ec_data_shard_count",
-                             p->ec_data_shard_count.value_or(0));
-          break;
-          case EC_CODING_SHARD_COUNT:
-            f->dump_unsigned("ec_coding_shard_count",
-                             p->ec_coding_shard_count.value_or(0));
-	  break;
-          case SUPPORTS_OMAP:
-            f->dump_bool("supports_omap", p->supports_omap());
-            break;
-          case NUM_ZONES:
-            f->dump_int("num_zones", p->get_num_zones());
-            break;
-          case REPLICA:
-            f->dump_int("replica", p->get_replica());
-            break;
-	}
+        r = 0;
+        return CommandResult::reply;
       }
-      f->close_section();
-      f->flush(rdata);
-    } else /* !f */ {
-      for(choices_set_t::const_iterator it = selected_choices.begin();
-	  it != selected_choices.end(); ++it) {
-	choices_map_t::const_iterator i;
-	switch(*it) {
-	  case PG_NUM:
-	    ss << "pg_num: " << p->get_pg_num() << "\n";
-	    break;
-	  case PGP_NUM:
-	    ss << "pgp_num: " << p->get_pgp_num() << "\n";
-	    break;
-	  case SIZE:
-	    ss << "size: " << p->get_size() << "\n";
-	    break;
-	  case MIN_SIZE:
-	    ss << "min_size: " << p->get_min_size() << "\n";
-	    break;
-	  case CRUSH_RULE:
-	    if (osdmap.crush->rule_exists(p->get_crush_rule())) {
-	      ss << "crush_rule: " << osdmap.crush->get_rule_name(
-		p->get_crush_rule()) << "\n";
-	    } else {
-	      ss << "crush_rule: " << p->get_crush_rule() << "\n";
-	    }
-	    break;
-	  case PG_AUTOSCALE_MODE:
-	    ss << "pg_autoscale_mode: " << pg_pool_t::get_pg_autoscale_mode_name(
-	      p->pg_autoscale_mode) <<"\n";
-	    break;
-	  case HIT_SET_PERIOD:
-	    ss << "hit_set_period: " << p->hit_set_period << "\n";
-	    break;
-	  case HIT_SET_COUNT:
-	    ss << "hit_set_count: " << p->hit_set_count << "\n";
-	    break;
-	  case HIT_SET_TYPE:
-	    ss << "hit_set_type: " <<
-	      HitSet::get_type_name(p->hit_set_params.get_type()) << "\n";
-	    break;
-	  case HIT_SET_FPP:
-	    {
-	      if (p->hit_set_params.get_type() == HitSet::TYPE_BLOOM) {
-		BloomHitSet::Params *bloomp =
-		  static_cast<BloomHitSet::Params*>(p->hit_set_params.impl.get());
-		ss << "hit_set_fpp: " << bloomp->get_fpp() << "\n";
-	      } else if(var != "all") {
-		ss << "hit set is not of type Bloom; " <<
-		  "invalid to get a false positive rate!";
-		r = -EINVAL;
-		return CommandResult::reply;
-	      }
-	    }
-	    break;
-	  case USE_GMT_HITSET:
-	    ss << "use_gmt_hitset: " << p->use_gmt_hitset << "\n";
-	    break;
-	  case TARGET_MAX_OBJECTS:
-	    ss << "target_max_objects: " << p->target_max_objects << "\n";
-	    break;
-	  case TARGET_MAX_BYTES:
-	    ss << "target_max_bytes: " << p->target_max_bytes << "\n";
-	    break;
-	  case CACHE_TARGET_DIRTY_RATIO:
-	    ss << "cache_target_dirty_ratio: "
-	       << ((float)p->cache_target_dirty_ratio_micro/1000000) << "\n";
-	    break;
-	  case CACHE_TARGET_DIRTY_HIGH_RATIO:
-	    ss << "cache_target_dirty_high_ratio: "
-	       << ((float)p->cache_target_dirty_high_ratio_micro/1000000) << "\n";
-	    break;
-	  case CACHE_TARGET_FULL_RATIO:
-	    ss << "cache_target_full_ratio: "
-	       << ((float)p->cache_target_full_ratio_micro/1000000) << "\n";
-	    break;
-	  case CACHE_MIN_FLUSH_AGE:
-	    ss << "cache_min_flush_age: " << p->cache_min_flush_age << "\n";
-	    break;
-	  case CACHE_MIN_EVICT_AGE:
-	    ss << "cache_min_evict_age: " << p->cache_min_evict_age << "\n";
-	    break;
-	  case ERASURE_CODE_PROFILE:
-	    ss << "erasure_code_profile: " << p->erasure_code_profile << "\n";
-	    break;
-	  case MIN_READ_RECENCY_FOR_PROMOTE:
-	    ss << "min_read_recency_for_promote: " <<
-	      p->min_read_recency_for_promote << "\n";
-	    break;
-	  case HIT_SET_GRADE_DECAY_RATE:
-	    ss << "hit_set_grade_decay_rate: " <<
-	      p->hit_set_grade_decay_rate << "\n";
-	    break;
-	  case HIT_SET_SEARCH_LAST_N:
-	    ss << "hit_set_search_last_n: " <<
-	      p->hit_set_search_last_n << "\n";
-	    break;
-	  case EC_OVERWRITES:
-	    ss << "allow_ec_overwrites: " <<
-	      (p->has_flag(pg_pool_t::FLAG_EC_OVERWRITES) ? "true" : "false") <<
-	      "\n";
-	    break;
-	  case HASHPSPOOL:
-	  case POOL_EIO:
-	  case NODELETE:
-	  case BULK:
-	  case NOPGCHANGE:
-	  case NOSIZECHANGE:
-	  case WRITE_FADVISE_DONTNEED:
-	  case NOSCRUB:
-	  case NODEEP_SCRUB:
-	    for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
-	      if (i->second == *it)
-		break;
-	    }
-	    ceph_assert(i != ALL_CHOICES.end());
-	    ss << i->first << ": " <<
-	      (p->has_flag(pg_pool_t::get_flag_by_name(i->first)) ?
-	       "true" : "false") << "\n";
-	    break;
-	  case MIN_WRITE_RECENCY_FOR_PROMOTE:
-	    ss << "min_write_recency_for_promote: " <<
-	      p->min_write_recency_for_promote << "\n";
-	    break;
-          case FAST_READ:
-            ss << "fast_read: " << p->fast_read << "\n";
-            break;
-	  case SCRUB_MIN_INTERVAL:
-	  case SCRUB_MAX_INTERVAL:
-	  case DEEP_SCRUB_INTERVAL:
-          case RECOVERY_PRIORITY:
-          case RECOVERY_OP_PRIORITY:
-          case SCRUB_PRIORITY:
-	  case COMPRESSION_MODE:
-	  case COMPRESSION_ALGORITHM:
-	  case COMPRESSION_REQUIRED_RATIO:
-	  case COMPRESSION_MAX_BLOB_SIZE:
-	  case COMPRESSION_MIN_BLOB_SIZE:
-	  case CSUM_TYPE:
-	  case CSUM_MAX_BLOCK:
-	  case CSUM_MIN_BLOCK:
-	  case FINGERPRINT_ALGORITHM:
-	  case PG_NUM_MIN:
-	  case PG_NUM_MAX:
-	  case TARGET_SIZE_BYTES:
-	  case TARGET_SIZE_RATIO:
-	  case PG_AUTOSCALE_BIAS:
-	  case DEDUP_TIER:
-	  case DEDUP_CHUNK_ALGORITHM:
-	  case DEDUP_CDC_CHUNK_SIZE:
-          case READ_RATIO:
-	    for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
-	      if (i->second == *it)
-		break;
-	    }
-	    ceph_assert(i != ALL_CHOICES.end());
-	    {
-	      pool_opts_t::key_t key = pool_opts_t::get_opt_desc(i->first).key;
-	      if (p->opts.is_set(key)) {
-                if(key == pool_opts_t::CSUM_TYPE) {
-                  int64_t val;
-                  p->opts.get(key, &val);
-  		  ss << i->first << ": " << Checksummer::get_csum_type_string(val) << "\n";
-                } else {
-  		  ss << i->first << ": " << p->opts.get(key) << "\n";
-                }
-	      }
-	    }
-	    break;
-	  case EC_OPTIMIZATIONS:
-	    ss << "allow_ec_optimizations: " <<
-	      (p->has_flag(pg_pool_t::FLAG_EC_OPTIMIZATIONS) ? "true" : "false") <<
-	      "\n";
-	    break;
-          case EC_DATA_SHARD_COUNT:
-            ss << "ec_data_shard_count: "
-               << static_cast<unsigned int>(p->ec_data_shard_count.value_or(0))
-               << "\n";
-            break;
-          case EC_CODING_SHARD_COUNT:
-            ss << "ec_coding_shard_count: "
-               << static_cast<unsigned int>(p->ec_coding_shard_count.value_or(0))
-               << "\n";
-            break;
-          case SUPPORTS_OMAP:
-            ss << "supports_omap: " <<
-              (p->supports_omap() ? "true" : "false") << "\n";
-            break;
-          case NUM_ZONES:
-            ss << "num_zones: " << p->get_num_zones() << "\n";
-            break;
-          case REPLICA:
-            ss << "replica: " << p->get_replica() << "\n";
-            break;
-	}
-	rdata.append(ss.str());
-	ss.str("");
-      }
-    }
-    r = 0;
-  } else if (prefix == "osd pool get-quota") {
-    string pool_name;
-    cmd_getval(cmdmap, "pool", pool_name);
+    };
+    return PoolStretchShowHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd pool get") {
+    class PoolGetHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::PoolGet> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string poolstr;
+        cmd_getval(cmdmap, "pool", poolstr);
+        int64_t pool = osdmap.lookup_pg_pool_name(poolstr.c_str());
+        if (pool < 0) {
+          ss << "unrecognized pool '" << poolstr << "'";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
 
-    int64_t poolid = osdmap.lookup_pg_pool_name(pool_name);
-    if (poolid < 0) {
-      ceph_assert(poolid == -ENOENT);
-      ss << "unrecognized pool '" << pool_name << "'";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    const pg_pool_t *p = osdmap.get_pg_pool(poolid);
-    const pool_stat_t* pstat = mon.mgrstatmon()->get_pool_stat(poolid);
-    if (!pstat) {
-      ss << "no stats for pool '" << pool_name << "'";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    const object_stat_sum_t& sum = pstat->stats.sum;
-    if (f) {
-      f->open_object_section("pool_quotas");
-      f->dump_string("pool_name", pool_name);
-      f->dump_unsigned("pool_id", poolid);
-      f->dump_unsigned("quota_max_objects", p->quota_max_objects);
-      f->dump_int("current_num_objects", sum.num_objects);
-      f->dump_unsigned("quota_max_bytes", p->quota_max_bytes);
-      f->dump_int("current_num_bytes", sum.num_bytes);
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      stringstream rs;
-      rs << "quotas for pool '" << pool_name << "':\n"
-         << "  max objects: ";
-      if (p->quota_max_objects == 0)
-        rs << "N/A";
-      else {
-        rs << si_u_t(p->quota_max_objects) << " objects";
-        rs << "  (current num objects: " << sum.num_objects << " objects)";
+        const pg_pool_t *p = osdmap.get_pg_pool(pool);
+        string var;
+        cmd_getval(cmdmap, "var", var);
+
+        typedef std::map<std::string, osd_pool_get_choices> choices_map_t;
+        const choices_map_t ALL_CHOICES = {
+          {"size", SIZE},
+          {"min_size", MIN_SIZE},
+          {"pg_num", PG_NUM}, {"pgp_num", PGP_NUM},
+          {"crush_rule", CRUSH_RULE},
+          {"hashpspool", HASHPSPOOL},
+          {"eio", POOL_EIO},
+          {"allow_ec_overwrites", EC_OVERWRITES}, {"nodelete", NODELETE},
+          {"nopgchange", NOPGCHANGE}, {"nosizechange", NOSIZECHANGE},
+          {"noscrub", NOSCRUB}, {"nodeep-scrub", NODEEP_SCRUB},
+          {"write_fadvise_dontneed", WRITE_FADVISE_DONTNEED},
+          {"hit_set_type", HIT_SET_TYPE}, {"hit_set_period", HIT_SET_PERIOD},
+          {"hit_set_count", HIT_SET_COUNT}, {"hit_set_fpp", HIT_SET_FPP},
+          {"use_gmt_hitset", USE_GMT_HITSET},
+          {"target_max_objects", TARGET_MAX_OBJECTS},
+          {"target_max_bytes", TARGET_MAX_BYTES},
+          {"cache_target_dirty_ratio", CACHE_TARGET_DIRTY_RATIO},
+          {"cache_target_dirty_high_ratio", CACHE_TARGET_DIRTY_HIGH_RATIO},
+          {"cache_target_full_ratio", CACHE_TARGET_FULL_RATIO},
+          {"cache_min_flush_age", CACHE_MIN_FLUSH_AGE},
+          {"cache_min_evict_age", CACHE_MIN_EVICT_AGE},
+          {"erasure_code_profile", ERASURE_CODE_PROFILE},
+          {"min_read_recency_for_promote", MIN_READ_RECENCY_FOR_PROMOTE},
+          {"min_write_recency_for_promote", MIN_WRITE_RECENCY_FOR_PROMOTE},
+          {"fast_read", FAST_READ},
+          {"hit_set_grade_decay_rate", HIT_SET_GRADE_DECAY_RATE},
+          {"hit_set_search_last_n", HIT_SET_SEARCH_LAST_N},
+          {"scrub_min_interval", SCRUB_MIN_INTERVAL},
+          {"scrub_max_interval", SCRUB_MAX_INTERVAL},
+          {"deep_scrub_interval", DEEP_SCRUB_INTERVAL},
+          {"recovery_priority", RECOVERY_PRIORITY},
+          {"recovery_op_priority", RECOVERY_OP_PRIORITY},
+          {"scrub_priority", SCRUB_PRIORITY},
+          {"compression_mode", COMPRESSION_MODE},
+          {"compression_algorithm", COMPRESSION_ALGORITHM},
+          {"compression_required_ratio", COMPRESSION_REQUIRED_RATIO},
+          {"compression_max_blob_size", COMPRESSION_MAX_BLOB_SIZE},
+          {"compression_min_blob_size", COMPRESSION_MIN_BLOB_SIZE},
+          {"csum_type", CSUM_TYPE},
+          {"csum_max_block", CSUM_MAX_BLOCK},
+          {"csum_min_block", CSUM_MIN_BLOCK},
+          {"fingerprint_algorithm", FINGERPRINT_ALGORITHM},
+          {"pg_autoscale_mode", PG_AUTOSCALE_MODE},
+          {"pg_num_min", PG_NUM_MIN},
+          {"pg_num_max", PG_NUM_MAX},
+          {"target_size_bytes", TARGET_SIZE_BYTES},
+          {"target_size_ratio", TARGET_SIZE_RATIO},
+          {"pg_autoscale_bias", PG_AUTOSCALE_BIAS},
+          {"dedup_tier", DEDUP_TIER},
+          {"dedup_chunk_algorithm", DEDUP_CHUNK_ALGORITHM},
+          {"dedup_cdc_chunk_size", DEDUP_CDC_CHUNK_SIZE},
+          {"bulk", BULK},
+          {"read_ratio", READ_RATIO},
+          {"allow_ec_optimizations", EC_OPTIMIZATIONS},
+          {"ec_data_shard_count", EC_DATA_SHARD_COUNT},
+          {"ec_coding_shard_count", EC_CODING_SHARD_COUNT},
+          {"supports_omap", SUPPORTS_OMAP},
+          {"num_zones", NUM_ZONES},
+          {"replica", REPLICA},
+        };
+
+        typedef std::set<osd_pool_get_choices> choices_set_t;
+
+        const choices_set_t ONLY_TIER_CHOICES = {
+          HIT_SET_TYPE, HIT_SET_PERIOD, HIT_SET_COUNT, HIT_SET_FPP,
+          TARGET_MAX_OBJECTS, TARGET_MAX_BYTES, CACHE_TARGET_FULL_RATIO,
+          CACHE_TARGET_DIRTY_RATIO, CACHE_TARGET_DIRTY_HIGH_RATIO,
+          CACHE_MIN_FLUSH_AGE, CACHE_MIN_EVICT_AGE,
+          MIN_READ_RECENCY_FOR_PROMOTE,
+          MIN_WRITE_RECENCY_FOR_PROMOTE,
+          HIT_SET_GRADE_DECAY_RATE, HIT_SET_SEARCH_LAST_N
+        };
+        const choices_set_t ONLY_ERASURE_CHOICES = {
+          EC_OVERWRITES, ERASURE_CODE_PROFILE, EC_OPTIMIZATIONS,
+          EC_DATA_SHARD_COUNT, EC_CODING_SHARD_COUNT
+        };
+        const choices_set_t ONLY_REPLICA_CHOICES = {
+          READ_RATIO
+        };
+
+        choices_set_t selected_choices;
+        if (var == "all") {
+          for(choices_map_t::const_iterator it = ALL_CHOICES.begin();
+              it != ALL_CHOICES.end(); ++it) {
+            selected_choices.insert(it->second);
+          }
+
+          if(!p->is_tier()) {
+            selected_choices = subtract_second_from_first(selected_choices,
+                                                          ONLY_TIER_CHOICES);
+          }
+
+          if(!p->is_erasure()) {
+            selected_choices = subtract_second_from_first(selected_choices,
+                                                          ONLY_ERASURE_CHOICES);
+          }
+          if(!p->is_replicated()) {
+            selected_choices = subtract_second_from_first(selected_choices,
+                                                          ONLY_REPLICA_CHOICES);
+          }
+        } else /* var != "all" */  {
+          choices_map_t::const_iterator found = ALL_CHOICES.find(var);
+          if (found == ALL_CHOICES.end()) {
+            ss << "pool '" << poolstr
+                   << "': invalid variable: '" << var << "'";
+            r = -EINVAL;
+            return CommandResult::reply;
+          }
+
+          osd_pool_get_choices selected = found->second;
+
+          if (!p->is_tier() &&
+              ONLY_TIER_CHOICES.find(selected) != ONLY_TIER_CHOICES.end()) {
+            ss << "pool '" << poolstr
+               << "' is not a tier pool: variable not applicable";
+            r = -EACCES;
+            return CommandResult::reply;
+          }
+
+          if (!p->is_erasure() &&
+              ONLY_ERASURE_CHOICES.find(selected)
+              != ONLY_ERASURE_CHOICES.end()) {
+            ss << "pool '" << poolstr
+               << "' is not a erasure pool: variable not applicable";
+            r = -EACCES;
+            return CommandResult::reply;
+          }
+
+          if (!p->is_replicated() &&
+              ONLY_REPLICA_CHOICES.find(selected)
+              != ONLY_REPLICA_CHOICES.end()) {
+            ss << "pool '" << poolstr
+               << "' is not a replicated pool: variable not applicable";
+            r = -EACCES;
+            return CommandResult::reply;
+          }
+
+          if (pool_opts_t::is_opt_name(var) &&
+              !p->opts.is_set(pool_opts_t::get_opt_desc(var).key)) {
+            ss << "option '" << var << "' is not set on pool '" << poolstr << "'";
+            r = -ENOENT;
+            return CommandResult::reply;
+          }
+
+          selected_choices.insert(selected);
+        }
+
+        if (f) {
+          f->open_object_section("pool");
+          f->dump_string("pool", poolstr);
+          f->dump_int("pool_id", pool);
+          for(choices_set_t::const_iterator it = selected_choices.begin();
+              it != selected_choices.end(); ++it) {
+            choices_map_t::const_iterator i;
+            for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
+              if (i->second == *it) {
+                break;
+              }
+            }
+            ceph_assert(i != ALL_CHOICES.end());
+            switch(*it) {
+              case PG_NUM:
+                f->dump_int("pg_num", p->get_pg_num());
+                break;
+              case PGP_NUM:
+                f->dump_int("pgp_num", p->get_pgp_num());
+                break;
+              case SIZE:
+                f->dump_int("size", p->get_size());
+                break;
+              case MIN_SIZE:
+                f->dump_int("min_size", p->get_min_size());
+                break;
+              case CRUSH_RULE:
+                if (osdmap.crush->rule_exists(p->get_crush_rule())) {
+                  f->dump_string("crush_rule", osdmap.crush->get_rule_name(
+                                   p->get_crush_rule()));
+                } else {
+                  f->dump_string("crush_rule", stringify(p->get_crush_rule()));
+                }
+                break;
+              case EC_OVERWRITES:
+                f->dump_bool("allow_ec_overwrites",
+                             p->has_flag(pg_pool_t::FLAG_EC_OVERWRITES));
+                break;
+              case PG_AUTOSCALE_MODE:
+                f->dump_string("pg_autoscale_mode",
+                               pg_pool_t::get_pg_autoscale_mode_name(
+                                 p->pg_autoscale_mode));
+                break;
+              case HASHPSPOOL:
+              case POOL_EIO:
+              case NODELETE:
+              case BULK:
+              case NOPGCHANGE:
+              case NOSIZECHANGE:
+              case WRITE_FADVISE_DONTNEED:
+              case NOSCRUB:
+              case NODEEP_SCRUB:
+                f->dump_bool(i->first.c_str(),
+                               p->has_flag(pg_pool_t::get_flag_by_name(i->first)));
+                break;
+              case HIT_SET_PERIOD:
+                f->dump_int("hit_set_period", p->hit_set_period);
+                break;
+              case HIT_SET_COUNT:
+                f->dump_int("hit_set_count", p->hit_set_count);
+                break;
+              case HIT_SET_TYPE:
+                f->dump_string("hit_set_type",
+                               HitSet::get_type_name(p->hit_set_params.get_type()));
+                break;
+              case HIT_SET_FPP:
+                {
+                  if (p->hit_set_params.get_type() == HitSet::TYPE_BLOOM) {
+                    BloomHitSet::Params *bloomp =
+                      static_cast<BloomHitSet::Params*>(p->hit_set_params.impl.get());
+                    f->dump_float("hit_set_fpp", bloomp->get_fpp());
+                  } else if(var != "all") {
+                    f->close_section();
+                    ss << "hit set is not of type Bloom; " <<
+                      "invalid to get a false positive rate!";
+                    r = -EINVAL;
+                    return CommandResult::reply;
+                  }
+                }
+                break;
+              case USE_GMT_HITSET:
+                f->dump_bool("use_gmt_hitset", p->use_gmt_hitset);
+                break;
+              case TARGET_MAX_OBJECTS:
+                f->dump_unsigned("target_max_objects", p->target_max_objects);
+                break;
+              case TARGET_MAX_BYTES:
+                f->dump_unsigned("target_max_bytes", p->target_max_bytes);
+                break;
+              case CACHE_TARGET_DIRTY_RATIO:
+                f->dump_unsigned("cache_target_dirty_ratio_micro",
+                                 p->cache_target_dirty_ratio_micro);
+                f->dump_float("cache_target_dirty_ratio",
+                              ((float)p->cache_target_dirty_ratio_micro/1000000));
+                break;
+              case CACHE_TARGET_DIRTY_HIGH_RATIO:
+                f->dump_unsigned("cache_target_dirty_high_ratio_micro",
+                                 p->cache_target_dirty_high_ratio_micro);
+                f->dump_float("cache_target_dirty_high_ratio",
+                              ((float)p->cache_target_dirty_high_ratio_micro/1000000));
+                break;
+              case CACHE_TARGET_FULL_RATIO:
+                f->dump_unsigned("cache_target_full_ratio_micro",
+                                 p->cache_target_full_ratio_micro);
+                f->dump_float("cache_target_full_ratio",
+                              ((float)p->cache_target_full_ratio_micro/1000000));
+                break;
+              case CACHE_MIN_FLUSH_AGE:
+                f->dump_unsigned("cache_min_flush_age", p->cache_min_flush_age);
+                break;
+              case CACHE_MIN_EVICT_AGE:
+                f->dump_unsigned("cache_min_evict_age", p->cache_min_evict_age);
+                break;
+              case ERASURE_CODE_PROFILE:
+                f->dump_string("erasure_code_profile", p->erasure_code_profile);
+                break;
+              case MIN_READ_RECENCY_FOR_PROMOTE:
+                f->dump_int("min_read_recency_for_promote",
+                            p->min_read_recency_for_promote);
+                break;
+              case MIN_WRITE_RECENCY_FOR_PROMOTE:
+                f->dump_int("min_write_recency_for_promote",
+                            p->min_write_recency_for_promote);
+                break;
+              case FAST_READ:
+                f->dump_int("fast_read", p->fast_read);
+                break;
+              case HIT_SET_GRADE_DECAY_RATE:
+                f->dump_int("hit_set_grade_decay_rate",
+                            p->hit_set_grade_decay_rate);
+                break;
+              case HIT_SET_SEARCH_LAST_N:
+                f->dump_int("hit_set_search_last_n",
+                            p->hit_set_search_last_n);
+                break;
+              case SCRUB_MIN_INTERVAL:
+              case SCRUB_MAX_INTERVAL:
+              case DEEP_SCRUB_INTERVAL:
+              case RECOVERY_PRIORITY:
+              case RECOVERY_OP_PRIORITY:
+              case SCRUB_PRIORITY:
+              case COMPRESSION_MODE:
+              case COMPRESSION_ALGORITHM:
+              case COMPRESSION_REQUIRED_RATIO:
+              case COMPRESSION_MAX_BLOB_SIZE:
+              case COMPRESSION_MIN_BLOB_SIZE:
+              case CSUM_TYPE:
+              case CSUM_MAX_BLOCK:
+              case CSUM_MIN_BLOCK:
+              case FINGERPRINT_ALGORITHM:
+              case PG_NUM_MIN:
+              case PG_NUM_MAX:
+              case TARGET_SIZE_BYTES:
+              case TARGET_SIZE_RATIO:
+              case PG_AUTOSCALE_BIAS:
+              case DEDUP_TIER:
+              case DEDUP_CHUNK_ALGORITHM:
+              case DEDUP_CDC_CHUNK_SIZE:
+              case READ_RATIO:
+                {
+                  pool_opts_t::key_t key = pool_opts_t::get_opt_desc(i->first).key;
+                  if (p->opts.is_set(key)) {
+                    if(*it == CSUM_TYPE) {
+                      int64_t val;
+                      p->opts.get(pool_opts_t::CSUM_TYPE, &val);
+                      f->dump_string(i->first.c_str(), Checksummer::get_csum_type_string(val));
+                    } else {
+                      p->opts.dump(i->first, f.get());
+                    }
+                  }
+                }
+                break;
+              case EC_OPTIMIZATIONS:
+                f->dump_bool("allow_ec_optimizations",
+                             p->has_flag(pg_pool_t::FLAG_EC_OPTIMIZATIONS));
+                break;
+              case EC_DATA_SHARD_COUNT:
+                f->dump_unsigned("ec_data_shard_count",
+                                 p->ec_data_shard_count.value_or(0));
+              break;
+              case EC_CODING_SHARD_COUNT:
+                f->dump_unsigned("ec_coding_shard_count",
+                                 p->ec_coding_shard_count.value_or(0));
+              break;
+              case SUPPORTS_OMAP:
+                f->dump_bool("supports_omap", p->supports_omap());
+                break;
+              case NUM_ZONES:
+                f->dump_int("num_zones", p->get_num_zones());
+                break;
+              case REPLICA:
+                f->dump_int("replica", p->get_replica());
+                break;
+            }
+          }
+          f->close_section();
+          f->flush(rdata);
+        } else /* !f */ {
+          for(choices_set_t::const_iterator it = selected_choices.begin();
+              it != selected_choices.end(); ++it) {
+            choices_map_t::const_iterator i;
+            switch(*it) {
+              case PG_NUM:
+                ss << "pg_num: " << p->get_pg_num() << "\n";
+                break;
+              case PGP_NUM:
+                ss << "pgp_num: " << p->get_pgp_num() << "\n";
+                break;
+              case SIZE:
+                ss << "size: " << p->get_size() << "\n";
+                break;
+              case MIN_SIZE:
+                ss << "min_size: " << p->get_min_size() << "\n";
+                break;
+              case CRUSH_RULE:
+                if (osdmap.crush->rule_exists(p->get_crush_rule())) {
+                  ss << "crush_rule: " << osdmap.crush->get_rule_name(
+                    p->get_crush_rule()) << "\n";
+                } else {
+                  ss << "crush_rule: " << p->get_crush_rule() << "\n";
+                }
+                break;
+              case PG_AUTOSCALE_MODE:
+                ss << "pg_autoscale_mode: " << pg_pool_t::get_pg_autoscale_mode_name(
+                  p->pg_autoscale_mode) <<"\n";
+                break;
+              case HIT_SET_PERIOD:
+                ss << "hit_set_period: " << p->hit_set_period << "\n";
+                break;
+              case HIT_SET_COUNT:
+                ss << "hit_set_count: " << p->hit_set_count << "\n";
+                break;
+              case HIT_SET_TYPE:
+                ss << "hit_set_type: " <<
+                  HitSet::get_type_name(p->hit_set_params.get_type()) << "\n";
+                break;
+              case HIT_SET_FPP:
+                {
+                  if (p->hit_set_params.get_type() == HitSet::TYPE_BLOOM) {
+                    BloomHitSet::Params *bloomp =
+                      static_cast<BloomHitSet::Params*>(p->hit_set_params.impl.get());
+                    ss << "hit_set_fpp: " << bloomp->get_fpp() << "\n";
+                  } else if(var != "all") {
+                    ss << "hit set is not of type Bloom; " <<
+                      "invalid to get a false positive rate!";
+                    r = -EINVAL;
+                    return CommandResult::reply;
+                  }
+                }
+                break;
+              case USE_GMT_HITSET:
+                ss << "use_gmt_hitset: " << p->use_gmt_hitset << "\n";
+                break;
+              case TARGET_MAX_OBJECTS:
+                ss << "target_max_objects: " << p->target_max_objects << "\n";
+                break;
+              case TARGET_MAX_BYTES:
+                ss << "target_max_bytes: " << p->target_max_bytes << "\n";
+                break;
+              case CACHE_TARGET_DIRTY_RATIO:
+                ss << "cache_target_dirty_ratio: "
+                   << ((float)p->cache_target_dirty_ratio_micro/1000000) << "\n";
+                break;
+              case CACHE_TARGET_DIRTY_HIGH_RATIO:
+                ss << "cache_target_dirty_high_ratio: "
+                   << ((float)p->cache_target_dirty_high_ratio_micro/1000000) << "\n";
+                break;
+              case CACHE_TARGET_FULL_RATIO:
+                ss << "cache_target_full_ratio: "
+                   << ((float)p->cache_target_full_ratio_micro/1000000) << "\n";
+                break;
+              case CACHE_MIN_FLUSH_AGE:
+                ss << "cache_min_flush_age: " << p->cache_min_flush_age << "\n";
+                break;
+              case CACHE_MIN_EVICT_AGE:
+                ss << "cache_min_evict_age: " << p->cache_min_evict_age << "\n";
+                break;
+              case ERASURE_CODE_PROFILE:
+                ss << "erasure_code_profile: " << p->erasure_code_profile << "\n";
+                break;
+              case MIN_READ_RECENCY_FOR_PROMOTE:
+                ss << "min_read_recency_for_promote: " <<
+                  p->min_read_recency_for_promote << "\n";
+                break;
+              case HIT_SET_GRADE_DECAY_RATE:
+                ss << "hit_set_grade_decay_rate: " <<
+                  p->hit_set_grade_decay_rate << "\n";
+                break;
+              case HIT_SET_SEARCH_LAST_N:
+                ss << "hit_set_search_last_n: " <<
+                  p->hit_set_search_last_n << "\n";
+                break;
+              case EC_OVERWRITES:
+                ss << "allow_ec_overwrites: " <<
+                  (p->has_flag(pg_pool_t::FLAG_EC_OVERWRITES) ? "true" : "false") <<
+                  "\n";
+                break;
+              case HASHPSPOOL:
+              case POOL_EIO:
+              case NODELETE:
+              case BULK:
+              case NOPGCHANGE:
+              case NOSIZECHANGE:
+              case WRITE_FADVISE_DONTNEED:
+              case NOSCRUB:
+              case NODEEP_SCRUB:
+                for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
+                  if (i->second == *it)
+                    break;
+                }
+                ceph_assert(i != ALL_CHOICES.end());
+                ss << i->first << ": " <<
+                  (p->has_flag(pg_pool_t::get_flag_by_name(i->first)) ?
+                   "true" : "false") << "\n";
+                break;
+              case MIN_WRITE_RECENCY_FOR_PROMOTE:
+                ss << "min_write_recency_for_promote: " <<
+                  p->min_write_recency_for_promote << "\n";
+                break;
+              case FAST_READ:
+                ss << "fast_read: " << p->fast_read << "\n";
+                break;
+              case SCRUB_MIN_INTERVAL:
+              case SCRUB_MAX_INTERVAL:
+              case DEEP_SCRUB_INTERVAL:
+              case RECOVERY_PRIORITY:
+              case RECOVERY_OP_PRIORITY:
+              case SCRUB_PRIORITY:
+              case COMPRESSION_MODE:
+              case COMPRESSION_ALGORITHM:
+              case COMPRESSION_REQUIRED_RATIO:
+              case COMPRESSION_MAX_BLOB_SIZE:
+              case COMPRESSION_MIN_BLOB_SIZE:
+              case CSUM_TYPE:
+              case CSUM_MAX_BLOCK:
+              case CSUM_MIN_BLOCK:
+              case FINGERPRINT_ALGORITHM:
+              case PG_NUM_MIN:
+              case PG_NUM_MAX:
+              case TARGET_SIZE_BYTES:
+              case TARGET_SIZE_RATIO:
+              case PG_AUTOSCALE_BIAS:
+              case DEDUP_TIER:
+              case DEDUP_CHUNK_ALGORITHM:
+              case DEDUP_CDC_CHUNK_SIZE:
+              case READ_RATIO:
+                for (i = ALL_CHOICES.begin(); i != ALL_CHOICES.end(); ++i) {
+                  if (i->second == *it)
+                    break;
+                }
+                ceph_assert(i != ALL_CHOICES.end());
+                {
+                  pool_opts_t::key_t key = pool_opts_t::get_opt_desc(i->first).key;
+                  if (p->opts.is_set(key)) {
+                    if(key == pool_opts_t::CSUM_TYPE) {
+                      int64_t val;
+                      p->opts.get(key, &val);
+                      ss << i->first << ": " << Checksummer::get_csum_type_string(val) << "\n";
+                    } else {
+                      ss << i->first << ": " << p->opts.get(key) << "\n";
+                    }
+                  }
+                }
+                break;
+              case EC_OPTIMIZATIONS:
+                ss << "allow_ec_optimizations: " <<
+                  (p->has_flag(pg_pool_t::FLAG_EC_OPTIMIZATIONS) ? "true" : "false") <<
+                  "\n";
+                break;
+              case EC_DATA_SHARD_COUNT:
+                ss << "ec_data_shard_count: "
+                   << static_cast<unsigned int>(p->ec_data_shard_count.value_or(0))
+                   << "\n";
+                break;
+              case EC_CODING_SHARD_COUNT:
+                ss << "ec_coding_shard_count: "
+                   << static_cast<unsigned int>(p->ec_coding_shard_count.value_or(0))
+                   << "\n";
+                break;
+              case SUPPORTS_OMAP:
+                ss << "supports_omap: " <<
+                  (p->supports_omap() ? "true" : "false") << "\n";
+                break;
+              case NUM_ZONES:
+                ss << "num_zones: " << p->get_num_zones() << "\n";
+                break;
+              case REPLICA:
+                ss << "replica: " << p->get_replica() << "\n";
+                break;
+            }
+            rdata.append(ss.str());
+            ss.str("");
+          }
+        }
+        r = 0;
+        return CommandResult::reply;
       }
-      rs << "\n"
-         << "  max bytes  : ";
-      if (p->quota_max_bytes == 0)
-        rs << "N/A";
-      else {
-        rs << byte_u_t(p->quota_max_bytes);
-        rs << "  (current num bytes: " << sum.num_bytes << " bytes)";
+    };
+    return PoolGetHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd pool get-quota") {
+    class PoolGetQuotaHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::PoolGetQuota> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string pool_name;
+        cmd_getval(cmdmap, "pool", pool_name);
+
+        int64_t poolid = osdmap.lookup_pg_pool_name(pool_name);
+        if (poolid < 0) {
+          ceph_assert(poolid == -ENOENT);
+          ss << "unrecognized pool '" << pool_name << "'";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        const pg_pool_t *p = osdmap.get_pg_pool(poolid);
+        const pool_stat_t* pstat = mon.mgrstatmon()->get_pool_stat(poolid);
+        if (!pstat) {
+          ss << "no stats for pool '" << pool_name << "'";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        const object_stat_sum_t& sum = pstat->stats.sum;
+        if (f) {
+          f->open_object_section("pool_quotas");
+          f->dump_string("pool_name", pool_name);
+          f->dump_unsigned("pool_id", poolid);
+          f->dump_unsigned("quota_max_objects", p->quota_max_objects);
+          f->dump_int("current_num_objects", sum.num_objects);
+          f->dump_unsigned("quota_max_bytes", p->quota_max_bytes);
+          f->dump_int("current_num_bytes", sum.num_bytes);
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          stringstream rs;
+          rs << "quotas for pool '" << pool_name << "':\n"
+             << "  max objects: ";
+          if (p->quota_max_objects == 0)
+            rs << "N/A";
+          else {
+            rs << si_u_t(p->quota_max_objects) << " objects";
+            rs << "  (current num objects: " << sum.num_objects << " objects)";
+          }
+          rs << "\n"
+             << "  max bytes  : ";
+          if (p->quota_max_bytes == 0)
+            rs << "N/A";
+          else {
+            rs << byte_u_t(p->quota_max_bytes);
+            rs << "  (current num bytes: " << sum.num_bytes << " bytes)";
+          }
+          rdata.append(rs.str());
+        }
+        rdata.append("\n");
+        r = 0;
+        return CommandResult::reply;
       }
-      rdata.append(rs.str());
-    }
-    rdata.append("\n");
-    r = 0;
+    };
+    return PoolGetQuotaHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd crush rule list" ||
 	     prefix == "osd crush rule ls") {
     class CrushRuleLsHandler
@@ -7760,22 +7874,32 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     };
     return CrushGetDeviceClassHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd erasure-code-profile ls") {
-    const auto &profiles = osdmap.get_erasure_code_profiles();
-    if (f)
-      f->open_array_section("erasure-code-profiles");
-    for (auto i = profiles.begin(); i != profiles.end(); ++i) {
-      if (f)
-        f->dump_string("profile", i->first.c_str());
-      else
-	rdata.append(i->first + "\n");
-    }
-    if (f) {
-      f->close_section();
-      ostringstream rs;
-      f->flush(rs);
-      rs << "\n";
-      rdata.append(rs.str());
-    }
+    class ErasureCodeProfileLsHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::ErasureCodeProfileLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        const auto &profiles = osdmap.get_erasure_code_profiles();
+        if (f)
+          f->open_array_section("erasure-code-profiles");
+        for (auto i = profiles.begin(); i != profiles.end(); ++i) {
+          if (f)
+            f->dump_string("profile", i->first.c_str());
+          else
+            rdata.append(i->first + "\n");
+        }
+        if (f) {
+          f->close_section();
+          ostringstream rs;
+          f->flush(rs);
+          rs << "\n";
+          rdata.append(rs.str());
+        }
+        return CommandResult::reply;
+      }
+    };
+    return ErasureCodeProfileLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd crush weight-set ls") {
     class CrushWeightSetLsHandler
       : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushWeightSetLs> {
@@ -7826,117 +7950,146 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     };
     return CrushWeightSetDumpHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd erasure-code-profile get") {
-    string name;
-    cmd_getval(cmdmap, "name", name);
-    if (!osdmap.has_erasure_code_profile(name)) {
-      ss << "unknown erasure code profile '" << name << "'";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    const map<string,string> &profile = osdmap.get_erasure_code_profile(name);
-    if (f)
-      f->open_object_section("profile");
-    for (map<string,string>::const_iterator i = profile.begin();
-	 i != profile.end();
-	 ++i) {
-      if (f)
-        f->dump_string(i->first.c_str(), i->second.c_str());
-      else
-	rdata.append(i->first + "=" + i->second + "\n");
-    }
-    if (f) {
-      f->close_section();
-      ostringstream rs;
-      f->flush(rs);
-      rs << "\n";
-      rdata.append(rs.str());
-    }
-  } else if (prefix == "osd pool application get") {
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty",
-                                                     "json-pretty"));
-    string pool_name;
-    cmd_getval(cmdmap, "pool", pool_name);
-    string app;
-    cmd_getval(cmdmap, "app", app);
-    string key;
-    cmd_getval(cmdmap, "key", key);
-
-    if (pool_name.empty()) {
-      // all
-      f->open_object_section("pools");
-      for (const auto &pool : osdmap.pools) {
-        std::string name("<unknown>");
-        const auto &pni = osdmap.pool_name.find(pool.first);
-        if (pni != osdmap.pool_name.end())
-          name = pni->second;
-        f->open_object_section(name.c_str());
-        for (auto &app_pair : pool.second.application_metadata) {
-          f->open_object_section(app_pair.first.c_str());
-          for (auto &kv_pair : app_pair.second) {
-            f->dump_string(kv_pair.first.c_str(), kv_pair.second);
-          }
+    class ErasureCodeProfileGetHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::ErasureCodeProfileGet> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string name;
+        cmd_getval(cmdmap, "name", name);
+        if (!osdmap.has_erasure_code_profile(name)) {
+          ss << "unknown erasure code profile '" << name << "'";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        const map<string,string> &profile = osdmap.get_erasure_code_profile(name);
+        if (f)
+          f->open_object_section("profile");
+        for (map<string,string>::const_iterator i = profile.begin();
+             i != profile.end();
+             ++i) {
+          if (f)
+            f->dump_string(i->first.c_str(), i->second.c_str());
+          else
+            rdata.append(i->first + "=" + i->second + "\n");
+        }
+        if (f) {
           f->close_section();
+          ostringstream rs;
+          f->flush(rs);
+          rs << "\n";
+          rdata.append(rs.str());
         }
-        f->close_section(); // name
-      }
-      f->close_section(); // pools
-      f->flush(rdata);
-    } else {
-      int64_t pool = osdmap.lookup_pg_pool_name(pool_name.c_str());
-      if (pool < 0) {
-        ss << "unrecognized pool '" << pool_name << "'";
-        r = -ENOENT;
         return CommandResult::reply;
       }
-      auto p = osdmap.get_pg_pool(pool);
-      // filter by pool
-      if (app.empty()) {
-        f->open_object_section(pool_name.c_str());
-        for (auto &app_pair : p->application_metadata) {
-          f->open_object_section(app_pair.first.c_str());
-          for (auto &kv_pair : app_pair.second) {
-            f->dump_string(kv_pair.first.c_str(), kv_pair.second);
-          }
-          f->close_section(); // application
-        }
-        f->close_section(); // pool_name
-        f->flush(rdata);
-        return CommandResult::reply;
-      }
+    };
+    return ErasureCodeProfileGetHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd pool application get") {
+    class PoolApplicationGetHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::PoolApplicationGet> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty",
+                                                         "json-pretty"));
+        string pool_name;
+        cmd_getval(cmdmap, "pool", pool_name);
+        string app;
+        cmd_getval(cmdmap, "app", app);
+        string key;
+        cmd_getval(cmdmap, "key", key);
 
-      auto app_it = p->application_metadata.find(app);
-      if (app_it == p->application_metadata.end()) {
-        ss << "pool '" << pool_name << "' has no application '" << app << "'";
-        r = -ENOENT;
-        return CommandResult::reply;
-      }
-      // filter by pool + app
-      if (key.empty()) {
-        f->open_object_section(app_it->first.c_str());
-        for (auto &kv_pair : app_it->second) {
-          f->dump_string(kv_pair.first.c_str(), kv_pair.second);
+        if (pool_name.empty()) {
+          // all
+          f->open_object_section("pools");
+          for (const auto &pool : osdmap.pools) {
+            std::string name("<unknown>");
+            const auto &pni = osdmap.pool_name.find(pool.first);
+            if (pni != osdmap.pool_name.end())
+              name = pni->second;
+            f->open_object_section(name.c_str());
+            for (auto &app_pair : pool.second.application_metadata) {
+              f->open_object_section(app_pair.first.c_str());
+              for (auto &kv_pair : app_pair.second) {
+                f->dump_string(kv_pair.first.c_str(), kv_pair.second);
+              }
+              f->close_section();
+            }
+            f->close_section(); // name
+          }
+          f->close_section(); // pools
+          f->flush(rdata);
+        } else {
+          int64_t pool = osdmap.lookup_pg_pool_name(pool_name.c_str());
+          if (pool < 0) {
+            ss << "unrecognized pool '" << pool_name << "'";
+            r = -ENOENT;
+            return CommandResult::reply;
+          }
+          auto p = osdmap.get_pg_pool(pool);
+          // filter by pool
+          if (app.empty()) {
+            f->open_object_section(pool_name.c_str());
+            for (auto &app_pair : p->application_metadata) {
+              f->open_object_section(app_pair.first.c_str());
+              for (auto &kv_pair : app_pair.second) {
+                f->dump_string(kv_pair.first.c_str(), kv_pair.second);
+              }
+              f->close_section(); // application
+            }
+            f->close_section(); // pool_name
+            f->flush(rdata);
+            return CommandResult::reply;
+          }
+
+          auto app_it = p->application_metadata.find(app);
+          if (app_it == p->application_metadata.end()) {
+            ss << "pool '" << pool_name << "' has no application '" << app << "'";
+            r = -ENOENT;
+            return CommandResult::reply;
+          }
+          // filter by pool + app
+          if (key.empty()) {
+            f->open_object_section(app_it->first.c_str());
+            for (auto &kv_pair : app_it->second) {
+              f->dump_string(kv_pair.first.c_str(), kv_pair.second);
+            }
+            f->close_section(); // application
+            f->flush(rdata);
+            return CommandResult::reply;
+          }
+          // filter by pool + app + key
+          auto key_it = app_it->second.find(key);
+          if (key_it == app_it->second.end()) {
+            ss << "application '" << app << "' on pool '" << pool_name
+               << "' does not have key '" << key << "'";
+            r = -ENOENT;
+            return CommandResult::reply;
+          }
+          ss << key_it->second << "\n";
+          rdata.append(ss.str());
+          ss.str("");
         }
-        f->close_section(); // application
-        f->flush(rdata);
         return CommandResult::reply;
       }
-      // filter by pool + app + key
-      auto key_it = app_it->second.find(key);
-      if (key_it == app_it->second.end()) {
-        ss << "application '" << app << "' on pool '" << pool_name
-           << "' does not have key '" << key << "'";
-        r = -ENOENT;
-        return CommandResult::reply;
-      }
-      ss << key_it->second << "\n";
-      rdata.append(ss.str());
-      ss.str("");
-    }
+    };
+    return PoolApplicationGetHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd get-require-min-compat-client") {
-    ss << osdmap.require_min_compat_client << std::endl;
-    rdata.append(ss.str());
-    ss.str("");
-    return CommandResult::reply;
+    class GetRequireMinCompatClientHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::GetRequireMinCompatClient> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        ss << osdmap.require_min_compat_client << std::endl;
+        rdata.append(ss.str());
+        ss.str("");
+        return CommandResult::reply;
+      }
+    };
+    return GetRequireMinCompatClientHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd pool application enable" ||
              prefix == "osd pool application disable" ||
              prefix == "osd pool application set" ||

@@ -55,6 +55,21 @@
 
 namespace ceph::mon::cmd::osd {
 
+struct PgMap {
+  static constexpr std::string_view cmdstring =
+    "pg map name=pgid,type=CephPgid";
+  static constexpr std::string_view prefix = "pg map";
+  static constexpr std::string_view help = "show mapping of pg to osds";
+  static constexpr std::string_view module = "pg";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PgMap> {
+    std::string pgid;
+  };
+};
+BOOST_DESCRIBE_STRUCT(PgMap::Request, (), (pgid))
+
 struct Stat {
   static constexpr std::string_view cmdstring = "osd stat";
   static constexpr std::string_view prefix = "osd stat";
@@ -186,6 +201,18 @@ struct GetCrushMap {
 };
 BOOST_DESCRIBE_STRUCT(GetCrushMap::Request, (), (epoch))
 
+struct GetMaxOsd {
+  static constexpr std::string_view cmdstring = "osd getmaxosd";
+  static constexpr std::string_view prefix = "osd getmaxosd";
+  static constexpr std::string_view help = "show largest OSD id";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, GetMaxOsd> {};
+};
+BOOST_DESCRIBE_STRUCT(GetMaxOsd::Request, (), ())
+
 struct LsTree {
   static constexpr std::string_view cmdstring =
     "osd ls-tree "
@@ -238,6 +265,79 @@ struct Metadata {
   };
 };
 BOOST_DESCRIBE_STRUCT(Metadata::Request, (), (id))
+
+struct CountMetadata {
+  static constexpr std::string_view cmdstring =
+    "osd count-metadata name=property,type=CephString";
+  static constexpr std::string_view prefix = "osd count-metadata";
+  static constexpr std::string_view help =
+    "count OSDs by metadata field property";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CountMetadata> {
+    std::string property;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CountMetadata::Request, (), (property))
+
+struct Versions {
+  static constexpr std::string_view cmdstring = "osd versions";
+  static constexpr std::string_view prefix = "osd versions";
+  static constexpr std::string_view help = "check running versions of OSDs";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, Versions> {};
+};
+BOOST_DESCRIBE_STRUCT(Versions::Request, (), ())
+
+struct NumaStatus {
+  static constexpr std::string_view cmdstring = "osd numa-status";
+  static constexpr std::string_view prefix = "osd numa-status";
+  static constexpr std::string_view help = "show NUMA status of OSDs";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, NumaStatus> {};
+};
+BOOST_DESCRIBE_STRUCT(NumaStatus::Request, (), ())
+
+struct Map {
+  static constexpr std::string_view cmdstring =
+    "osd map "
+    "name=pool,type=CephPoolname "
+    "name=object,type=CephObjectname "
+    "name=nspace,type=CephString,req=false";
+  static constexpr std::string_view prefix = "osd map";
+  static constexpr std::string_view help =
+    "find pg for <object> in <pool> with [namespace]";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, Map> {
+    std::string pool;
+    std::string object;
+    std::optional<std::string> nspace{};
+  };
+};
+BOOST_DESCRIBE_STRUCT(Map::Request, (), (pool, object, nspace))
+
+struct LsPools {
+  static constexpr std::string_view cmdstring = "osd lspools";
+  static constexpr std::string_view prefix = "osd lspools";
+  static constexpr std::string_view help = "list pools";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = MonCommand::FLAG_DEPRECATED;
+
+  struct Request : RequestBase<Request, LsPools> {};
+};
+BOOST_DESCRIBE_STRUCT(LsPools::Request, (), ())
 
 struct CrushRuleList {
   static constexpr std::string_view cmdstring =
@@ -448,6 +548,48 @@ struct CrushWeightSetDump {
 };
 BOOST_DESCRIBE_STRUCT(CrushWeightSetDump::Request, (), ())
 
+struct GetRequireMinCompatClient {
+  static constexpr std::string_view cmdstring =
+    "osd get-require-min-compat-client";
+  static constexpr std::string_view prefix = "osd get-require-min-compat-client";
+  static constexpr std::string_view help =
+    "get the minimum client version we will maintain compatibility with";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, GetRequireMinCompatClient> {};
+};
+BOOST_DESCRIBE_STRUCT(GetRequireMinCompatClient::Request, (), ())
+
+struct ErasureCodeProfileGet {
+  static constexpr std::string_view cmdstring =
+    "osd erasure-code-profile get "
+    "name=name,type=CephString,goodchars=[A-Za-z0-9-_.]";
+  static constexpr std::string_view prefix = "osd erasure-code-profile get";
+  static constexpr std::string_view help = "get erasure code profile <name>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, ErasureCodeProfileGet> {
+    std::string name;
+  };
+};
+BOOST_DESCRIBE_STRUCT(ErasureCodeProfileGet::Request, (), (name))
+
+struct ErasureCodeProfileLs {
+  static constexpr std::string_view cmdstring = "osd erasure-code-profile ls";
+  static constexpr std::string_view prefix = "osd erasure-code-profile ls";
+  static constexpr std::string_view help = "list all erasure code profiles";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, ErasureCodeProfileLs> {};
+};
+BOOST_DESCRIBE_STRUCT(ErasureCodeProfileLs::Request, (), ())
+
 struct SetFlag {
   static constexpr std::string_view cmdstring =
     "osd set "
@@ -468,13 +610,213 @@ struct SetFlag {
 };
 BOOST_DESCRIBE_STRUCT(SetFlag::Request, (), (key, yes_i_really_mean_it))
 
+struct BlocklistLs {
+  static constexpr std::string_view cmdstring = "osd blocklist ls";
+  static constexpr std::string_view prefix = "osd blocklist ls";
+  static constexpr std::string_view help = "show blocklisted clients";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, BlocklistLs> {};
+};
+BOOST_DESCRIBE_STRUCT(BlocklistLs::Request, (), ())
+
+struct BlacklistLs {
+  static constexpr std::string_view cmdstring = "osd blacklist ls";
+  static constexpr std::string_view prefix = "osd blacklist ls";
+  static constexpr std::string_view help = "show blacklisted clients";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = MonCommand::FLAG_DEPRECATED;
+
+  struct Request : RequestBase<Request, BlacklistLs> {};
+};
+BOOST_DESCRIBE_STRUCT(BlacklistLs::Request, (), ())
+
+struct PoolLs {
+  static constexpr std::string_view cmdstring =
+    "osd pool ls "
+    "name=detail,type=CephChoices,strings=detail,req=false "
+    "name=show_rule_names,type=CephBool,req=false "
+    "name=show_all,type=CephBool,req=false";
+  static constexpr std::string_view prefix = "osd pool ls";
+  static constexpr std::string_view help =
+    "list pools (with `detail` and --show-rule-names, render the "
+    "CRUSH rule by name in the text output, and add a "
+    "`crush_rule_name` field to the JSON output)";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PoolLs> {
+    std::optional<std::string> detail{};
+    std::optional<bool> show_rule_names{};
+    std::optional<bool> show_all{};
+  };
+};
+BOOST_DESCRIBE_STRUCT(PoolLs::Request, (), (detail, show_rule_names, show_all))
+
+struct PoolGet {
+  static constexpr std::string_view cmdstring =
+    "osd pool get "
+    "name=pool,type=CephPoolname "
+    "name=var,type=CephChoices,strings=all"
+    "|allow_ec_optimizations"
+    "|allow_ec_overwrites"
+    "|bulk"
+    "|cache_min_evict_age"
+    "|cache_min_flush_age"
+    "|cache_target_dirty_high_ratio"
+    "|cache_target_dirty_ratio"
+    "|cache_target_full_ratio"
+    "|compression_algorithm"
+    "|compression_max_blob_size"
+    "|compression_min_blob_size"
+    "|compression_mode"
+    "|compression_required_ratio"
+    "|crimson_allow_pg_merge"
+    "|crush_rule"
+    "|csum_max_block"
+    "|csum_min_block"
+    "|csum_type"
+    "|deep_scrub_interval"
+    "|dedup_cdc_chunk_size"
+    "|dedup_chunk_algorithm"
+    "|dedup_tier"
+    "|ec_coding_shard_count"
+    "|ec_data_shard_count"
+    "|eio"
+    "|erasure_code_profile"
+    "|fast_read"
+    "|fingerprint_algorithm"
+    "|hashpspool"
+    "|hit_set_count"
+    "|hit_set_fpp"
+    "|hit_set_grade_decay_rate"
+    "|hit_set_period"
+    "|hit_set_search_last_n"
+    "|hit_set_type"
+    "|min_read_recency_for_promote"
+    "|min_size"
+    "|min_write_recency_for_promote"
+    "|nodeep-scrub"
+    "|nodelete"
+    "|nopgchange"
+    "|noscrub"
+    "|nosizechange"
+    "|num_zones"
+    "|pct_update_delay"
+    "|pg_autoscale_bias"
+    "|pg_autoscale_mode"
+    "|pg_num"
+    "|pg_num_max"
+    "|pg_num_min"
+    "|pgp_num"
+    "|read_ratio"
+    "|recovery_op_priority"
+    "|recovery_priority"
+    "|replica"
+    "|scrub_max_interval"
+    "|scrub_min_interval"
+    "|scrub_priority"
+    "|size"
+    "|supports_omap"
+    "|target_max_bytes"
+    "|target_max_objects"
+    "|target_size_bytes"
+    "|target_size_ratio"
+    "|use_gmt_hitset"
+    "|write_fadvise_dontneed";
+  static constexpr std::string_view prefix = "osd pool get";
+  static constexpr std::string_view help = "get pool parameter <var>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PoolGet> {
+    std::string pool;
+    std::string var;
+  };
+};
+BOOST_DESCRIBE_STRUCT(PoolGet::Request, (), (pool, var))
+
+struct PoolGetQuota {
+  static constexpr std::string_view cmdstring =
+    "osd pool get-quota "
+    "name=pool,type=CephPoolname ";
+  static constexpr std::string_view prefix = "osd pool get-quota";
+  static constexpr std::string_view help =
+    "obtain object or byte limits for pool";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PoolGetQuota> {
+    std::string pool;
+  };
+};
+BOOST_DESCRIBE_STRUCT(PoolGetQuota::Request, (), (pool))
+
+struct PoolApplicationGet {
+  static constexpr std::string_view cmdstring =
+    "osd pool application get "
+    "name=pool,type=CephPoolname,req=false "
+    "name=app,type=CephString,req=false "
+    "name=key,type=CephString,req=false";
+  static constexpr std::string_view prefix = "osd pool application get";
+  static constexpr std::string_view help =
+    "get value of key <key> of application <app> on pool <poolname>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PoolApplicationGet> {
+    std::optional<std::string> pool{};
+    std::optional<std::string> app{};
+    std::optional<std::string> key{};
+  };
+};
+BOOST_DESCRIBE_STRUCT(PoolApplicationGet::Request, (), (pool, app, key))
+
+struct PoolStretchShow {
+  static constexpr std::string_view cmdstring =
+    "osd pool stretch show "
+    "name=pool,type=CephPoolname";
+  static constexpr std::string_view prefix = "osd pool stretch show";
+  static constexpr std::string_view help =
+    "show all the stretch related information for the pool";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, PoolStretchShow> {
+    std::string pool;
+  };
+};
+BOOST_DESCRIBE_STRUCT(PoolStretchShow::Request, (), (pool))
+
+struct Utilization {
+  static constexpr std::string_view cmdstring = "osd utilization";
+  static constexpr std::string_view prefix = "osd utilization";
+  static constexpr std::string_view help = "get basic pg distribution stats";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, Utilization> {};
+};
+BOOST_DESCRIBE_STRUCT(Utilization::Request, (), ())
+
 /// Every definition in this header, in MonCommands.h order.
 using All = boost::mp11::mp_list<
-  Stat, Dump, Info, Tree, TreeFrom, Ls, GetMap, GetCrushMap, LsTree, Find,
-  Metadata,
+  PgMap, Stat, Dump, Info, Tree, TreeFrom, Ls, GetMap, GetCrushMap, GetMaxOsd,
+  LsTree, Find, Metadata, CountMetadata, Versions, NumaStatus, Map, LsPools,
   CrushRuleList, CrushRuleLs, CrushRuleLsByClass, CrushRuleDump, CrushDump,
   CrushGetTunable, CrushShowTunables, CrushTree, CrushLs, CrushClassLs,
   CrushClassLsOsd, CrushGetDeviceClass, CrushWeightSetLs, CrushWeightSetDump,
-  SetFlag>;
+  GetRequireMinCompatClient, ErasureCodeProfileGet, ErasureCodeProfileLs,
+  SetFlag, BlocklistLs, BlacklistLs, PoolLs, PoolGet, PoolGetQuota,
+  PoolApplicationGet, PoolStretchShow, Utilization>;
 
 } // namespace ceph::mon::cmd::osd

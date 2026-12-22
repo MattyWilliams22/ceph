@@ -147,6 +147,15 @@ public:
   {
     return osdmon.dump_osd_metadata(osd, f, err);
   }
+  void count_metadata(const std::string& field, ceph::Formatter* f)
+  {
+    osdmon.count_metadata(field, f);
+  }
+  int parse_pgid(const cmdmap_t& cmdmap, std::stringstream& ss, pg_t& pgid,
+                 std::optional<std::string> pgids = std::nullopt)
+  {
+    return osdmon.parse_pgid(cmdmap, ss, pgid, pgids);
+  }
 };
 
 /// Base of every handler of a command answered by preprocess_command.
