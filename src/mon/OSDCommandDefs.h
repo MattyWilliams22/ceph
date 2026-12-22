@@ -52,6 +52,18 @@
 
 namespace ceph::mon::cmd::osd {
 
+struct Stat {
+  static constexpr std::string_view cmdstring = "osd stat";
+  static constexpr std::string_view prefix = "osd stat";
+  static constexpr std::string_view help = "print summary of OSD map";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, Stat> {};
+};
+BOOST_DESCRIBE_STRUCT(Stat::Request, (), ())
+
 struct SetFlag {
   static constexpr std::string_view cmdstring =
     "osd set "
@@ -73,6 +85,6 @@ struct SetFlag {
 BOOST_DESCRIBE_STRUCT(SetFlag::Request, (), (key, yes_i_really_mean_it))
 
 /// Every definition in this header, in MonCommands.h order.
-using All = boost::mp11::mp_list<SetFlag>;
+using All = boost::mp11::mp_list<Stat, SetFlag>;
 
 } // namespace ceph::mon::cmd::osd

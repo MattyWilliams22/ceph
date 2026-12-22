@@ -90,6 +90,60 @@ public:
 };
 
 /**
+ * The same for the handlers of the commands that OSDMonitor::preprocess_command
+ * answers: the names are those of the parameters of preprocess_command_ladder.
+ */
+class OSDMonPreprocessEnv {
+public:
+  OSDMonPreprocessEnv(OSDMonitor& osdmon, MonOpRequestRef& op,
+                      cmdmap_t& cmdmap, const std::string& prefix,
+                      const std::string& format,
+                      boost::scoped_ptr<Formatter>& f, int& r,
+                      ceph::buffer::list& rdata, std::stringstream& ss,
+                      std::stringstream& ds)
+    : osdmon(osdmon),
+      mon(osdmon.mon),
+      cct(osdmon.cct),
+      osdmap(osdmon.osdmap),
+      op(op),
+      cmdmap(cmdmap),
+      prefix(prefix),
+      format(format),
+      f(f),
+      r(r),
+      rdata(rdata),
+      ss(ss),
+      ds(ds)
+  {}
+
+  // members of OSDMonitor, under the names the old code used
+  OSDMonitor& osdmon;
+  Monitor& mon;
+  CephContext* const cct;
+  OSDMap& osdmap;
+
+  // the parameters of the old ladder function
+  MonOpRequestRef& op;
+  cmdmap_t& cmdmap;
+  const std::string& prefix;
+  const std::string& format;
+  boost::scoped_ptr<Formatter>& f;
+  int& r;
+  ceph::buffer::list& rdata;
+  std::stringstream& ss;
+  std::stringstream& ds;
+};
+
+/// Base of every handler of a command answered by preprocess_command.
+template <class... Defs>
+class OSDMonPreprocessHandler : public MonCommandHandler,
+                                public OSDMonPreprocessEnv {
+public:
+  using definitions = boost::mp11::mp_list<Defs...>;
+  using OSDMonPreprocessEnv::OSDMonPreprocessEnv;
+};
+
+/**
  * Base of every OSDMonitor handler.  `Defs` are the definitions (from
  * OSDCommandDefs.h) of the commands the handler serves.  A handler that
  * serves several prefixes with one body lists all of them.  Naming the

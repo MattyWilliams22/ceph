@@ -6029,15 +6029,24 @@ CommandResult OSDMonitor::preprocess_command_ladder(
   stringstream& ds)
 {
   if (prefix == "osd stat") {
-    if (f) {
-      f->open_object_section("osdmap");
-      osdmap.print_summary(f.get(), ds, "", true);
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      osdmap.print_summary(nullptr, ds, "", true);
-      rdata.append(ds);
-    }
+    class StatHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::Stat> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (f) {
+          f->open_object_section("osdmap");
+          osdmap.print_summary(f.get(), ds, "", true);
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          osdmap.print_summary(nullptr, ds, "", true);
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return StatHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   }
   else if (prefix == "osd dump" ||
 	   prefix == "osd tree" ||

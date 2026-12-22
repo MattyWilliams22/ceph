@@ -339,7 +339,6 @@ inline constexpr MonCommandAllowEntry mon_command_allow_list[] = {
   {"osd set-require-min-compat-client", "OSDMonitor::prepare_command_ladder"},
   {"osd setcrushmap", "OSDMonitor::prepare_command_ladder"},
   {"osd setmaxosd", "OSDMonitor::prepare_command_ladder"},
-  {"osd stat", "OSDMonitor::preprocess_command_ladder"},
   {"osd stop", "OSDMonitor::prepare_command_ladder"},
   {"osd tier add", "OSDMonitor::prepare_command_ladder"},
   {"osd tier add-cache", "OSDMonitor::prepare_command_ladder"},

@@ -884,6 +884,7 @@ private:
                                           ceph::buffer::list& rdata,
                                           std::stringstream& ss,
                                           std::stringstream& ds);
+  friend class OSDMonPreprocessEnv;
 public:
   bool prepare_command(MonOpRequestRef op);
   bool prepare_command_impl(MonOpRequestRef op, const cmdmap_t& cmdmap);

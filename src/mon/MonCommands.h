@@ -612,7 +612,7 @@ COMMAND("mon set_new_tiebreaker " \
 /*
  * OSD commands
  */
-COMMAND("osd stat", "print summary of OSD map", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::Stat)
 COMMAND("osd dump "
 	"name=epoch,type=CephInt,range=0,req=false",
 	"print summary of OSD map", "osd", "r")
