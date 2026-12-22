@@ -35,8 +35,10 @@
  * MonCommandChars.h): doc/_ext/ceph_commands.py reads them with a C
  * preprocessor written in Python.
  *
- * This header must not include any monitor header, so tests and tools can
- * use it without linking the mon library.
+ * This header must not include any monitor header except MonCommand.h (which
+ * has no code outside its inline functions), so tests and tools can use it
+ * without linking the mon library.
+ * A command with flags writes them as `MonCommand::FLAG_X`.
  */
 
 #include <cstdint>
@@ -47,6 +49,7 @@
 
 #include <boost/mp11/list.hpp>
 
+#include "mon/MonCommand.h"
 #include "mon/MonCommandChars.h"
 #include "mon/MonCommandDef.h"
 
@@ -236,6 +239,215 @@ struct Metadata {
 };
 BOOST_DESCRIBE_STRUCT(Metadata::Request, (), (id))
 
+struct CrushRuleList {
+  static constexpr std::string_view cmdstring =
+    "osd crush rule list";
+  static constexpr std::string_view prefix = "osd crush rule list";
+  static constexpr std::string_view help = "list crush rules";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = MonCommand::FLAG_DEPRECATED;
+
+  struct Request : RequestBase<Request, CrushRuleList> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushRuleList::Request, (), ())
+
+struct CrushRuleLs {
+  static constexpr std::string_view cmdstring =
+    "osd crush rule ls";
+  static constexpr std::string_view prefix = "osd crush rule ls";
+  static constexpr std::string_view help = "list crush rules";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushRuleLs> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushRuleLs::Request, (), ())
+
+struct CrushRuleLsByClass {
+  static constexpr std::string_view cmdstring =
+    "osd crush rule ls-by-class "
+    "name=class,type=CephString,goodchars=" CLASS_GOODCHARS;
+  static constexpr std::string_view prefix = "osd crush rule ls-by-class";
+  static constexpr std::string_view help =
+    "list all crush rules that reference the same <class>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushRuleLsByClass> {
+    std::string class_;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushRuleLsByClass::Request, (), (class_))
+
+struct CrushRuleDump {
+  static constexpr std::string_view cmdstring =
+    "osd crush rule dump "
+    "name=name,type=CephString,goodchars=[A-Za-z0-9-_.],req=false";
+  static constexpr std::string_view prefix = "osd crush rule dump";
+  static constexpr std::string_view help =
+    "dump crush rule <name> (default all)";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushRuleDump> {
+    std::optional<std::string> name{};
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushRuleDump::Request, (), (name))
+
+struct CrushDump {
+  static constexpr std::string_view cmdstring =
+    "osd crush dump";
+  static constexpr std::string_view prefix = "osd crush dump";
+  static constexpr std::string_view help = "dump crush map";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushDump> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushDump::Request, (), ())
+
+struct CrushGetTunable {
+  static constexpr std::string_view cmdstring =
+    "osd crush get-tunable "
+    "name=tunable,type=CephChoices,strings=straw_calc_version";
+  static constexpr std::string_view prefix = "osd crush get-tunable";
+  static constexpr std::string_view help = "get crush tunable <tunable>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushGetTunable> {
+    std::string tunable;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushGetTunable::Request, (), (tunable))
+
+struct CrushShowTunables {
+  static constexpr std::string_view cmdstring =
+    "osd crush show-tunables";
+  static constexpr std::string_view prefix = "osd crush show-tunables";
+  static constexpr std::string_view help = "show current crush tunables";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushShowTunables> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushShowTunables::Request, (), ())
+
+struct CrushTree {
+  static constexpr std::string_view cmdstring =
+    "osd crush tree "
+    "name=show_shadow,type=CephBool,req=false";
+  static constexpr std::string_view prefix = "osd crush tree";
+  static constexpr std::string_view help =
+    "dump crush buckets and items in a tree view";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushTree> {
+    std::optional<bool> show_shadow{};
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushTree::Request, (), (show_shadow))
+
+struct CrushLs {
+  static constexpr std::string_view cmdstring =
+    "osd crush ls "
+    "name=node,type=CephString,goodchars=[A-Za-z0-9-_.]";
+  static constexpr std::string_view prefix = "osd crush ls";
+  static constexpr std::string_view help =
+    "list items beneath a node in the CRUSH tree";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushLs> {
+    std::string node;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushLs::Request, (), (node))
+
+struct CrushClassLs {
+  static constexpr std::string_view cmdstring =
+    "osd crush class ls";
+  static constexpr std::string_view prefix = "osd crush class ls";
+  static constexpr std::string_view help = "list all crush device classes";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushClassLs> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushClassLs::Request, (), ())
+
+struct CrushClassLsOsd {
+  static constexpr std::string_view cmdstring =
+    "osd crush class ls-osd "
+    "name=class,type=CephString,goodchars=" CLASS_GOODCHARS;
+  static constexpr std::string_view prefix = "osd crush class ls-osd";
+  static constexpr std::string_view help =
+    "list all osds belonging to the specific <class>";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushClassLsOsd> {
+    std::string class_;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushClassLsOsd::Request, (), (class_))
+
+struct CrushGetDeviceClass {
+  static constexpr std::string_view cmdstring =
+    "osd crush get-device-class "
+    "name=ids,type=CephString,n=N";
+  static constexpr std::string_view prefix = "osd crush get-device-class";
+  static constexpr std::string_view help =
+    "get classes of specified osd(s) <id> [<id>...]";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushGetDeviceClass> {
+    std::vector<std::string> ids;
+  };
+};
+BOOST_DESCRIBE_STRUCT(CrushGetDeviceClass::Request, (), (ids))
+
+struct CrushWeightSetLs {
+  static constexpr std::string_view cmdstring =
+    "osd crush weight-set ls";
+  static constexpr std::string_view prefix = "osd crush weight-set ls";
+  static constexpr std::string_view help = "list crush weight sets";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushWeightSetLs> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushWeightSetLs::Request, (), ())
+
+struct CrushWeightSetDump {
+  static constexpr std::string_view cmdstring =
+    "osd crush weight-set dump";
+  static constexpr std::string_view prefix = "osd crush weight-set dump";
+  static constexpr std::string_view help = "dump crush weight sets";
+  static constexpr std::string_view module = "osd";
+  static constexpr std::string_view perm = "r";
+  static constexpr uint64_t flags = 0;  // MonCommand::FLAG_NONE
+
+  struct Request : RequestBase<Request, CrushWeightSetDump> {};
+};
+BOOST_DESCRIBE_STRUCT(CrushWeightSetDump::Request, (), ())
+
 struct SetFlag {
   static constexpr std::string_view cmdstring =
     "osd set "
@@ -257,8 +469,12 @@ struct SetFlag {
 BOOST_DESCRIBE_STRUCT(SetFlag::Request, (), (key, yes_i_really_mean_it))
 
 /// Every definition in this header, in MonCommands.h order.
-using All = boost::mp11::mp_list<Stat, Dump, Info, Tree, TreeFrom, Ls,
-                                        GetMap, GetCrushMap, LsTree, Find, Metadata,
-                                        SetFlag>;
+using All = boost::mp11::mp_list<
+  Stat, Dump, Info, Tree, TreeFrom, Ls, GetMap, GetCrushMap, LsTree, Find,
+  Metadata,
+  CrushRuleList, CrushRuleLs, CrushRuleLsByClass, CrushRuleDump, CrushDump,
+  CrushGetTunable, CrushShowTunables, CrushTree, CrushLs, CrushClassLs,
+  CrushClassLsOsd, CrushGetDeviceClass, CrushWeightSetLs, CrushWeightSetDump,
+  SetFlag>;
 
 } // namespace ceph::mon::cmd::osd

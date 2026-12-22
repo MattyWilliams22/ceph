@@ -424,7 +424,7 @@ def read_command_defs():
             # adjacent string literals concatenate in Python as in C++
             lit = {k: eval('(' + v + ')', {}, {}) for k, v in members.items()
                    if k in ('cmdstring', 'help', 'module', 'perm')}
-            flags = eval(members.get('flags', '0'),
+            flags = eval(members.get('flags', '0').replace('::', '.'),
                          {'MonCommand': _MonCommandFlags}, {})
             defs[name] = {
                 'cmd': lit['cmdstring'],

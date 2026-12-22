@@ -640,20 +640,11 @@ COMMAND("osd map "
 	"find pg for <object> in <pool> with [namespace]", "osd", "r")
 COMMAND_WITH_FLAG("osd lspools",
 		  "list pools", "osd", "r", FLAG(DEPRECATED))
-COMMAND_WITH_FLAG("osd crush rule list", "list crush rules", "osd", "r",
-		  FLAG(DEPRECATED))
-COMMAND("osd crush rule ls", "list crush rules", "osd", "r")
-COMMAND("osd crush rule ls-by-class "
-        "name=class,type=CephString,goodchars=" CLASS_GOODCHARS,
-        "list all crush rules that reference the same <class>",
-        "osd", "r")
-COMMAND("osd crush rule dump "
-	"name=name,type=CephString,goodchars=[A-Za-z0-9-_.],req=false",
-	"dump crush rule <name> (default all)",
-	"osd", "r")
-COMMAND("osd crush dump",
-	"dump crush map",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleList)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleLs)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleLsByClass)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushRuleDump)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushDump)
 COMMAND("osd setcrushmap name=prior_version,type=CephInt,req=false",
 	"set crush map from input file",
 	"osd", "rw")
@@ -770,12 +761,8 @@ COMMAND("osd crush set-tunable "
 	"name=value,type=CephInt",
 	"set crush tunable <tunable> to <value>",
 	"osd", "rw")
-COMMAND("osd crush get-tunable "
-	"name=tunable,type=CephChoices,strings=straw_calc_version",
-	"get crush tunable <tunable>",
-	"osd", "r")
-COMMAND("osd crush show-tunables",
-	"show current crush tunables", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::CrushGetTunable)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushShowTunables)
 COMMAND("osd crush rule create-simple "
 	"name=name,type=CephString,goodchars=[A-Za-z0-9-_.] "
 	"name=root,type=CephString,goodchars=[A-Za-z0-9-_.] "
@@ -804,30 +791,13 @@ COMMAND("osd crush rule rename "
         "name=dstname,type=CephString,goodchars=[A-Za-z0-9-_.]",
         "rename crush rule <srcname> to <dstname>",
         "osd", "rw")
-COMMAND("osd crush tree "
-        "name=show_shadow,type=CephBool,req=false",
-	"dump crush buckets and items in a tree view",
-	"osd", "r")
-COMMAND("osd crush ls name=node,type=CephString,goodchars=[A-Za-z0-9-_.]",
-	"list items beneath a node in the CRUSH tree",
-	"osd", "r")
-COMMAND("osd crush class ls",
-	"list all crush device classes",
-	"osd", "r")
-COMMAND("osd crush class ls-osd "
-        "name=class,type=CephString,goodchars=" CLASS_GOODCHARS,
-        "list all osds belonging to the specific <class>",
-        "osd", "r")
-COMMAND("osd crush get-device-class "
-        "name=ids,type=CephString,n=N",
-        "get classes of specified osd(s) <id> [<id>...]",
-        "osd", "r")
-COMMAND("osd crush weight-set ls",
-	"list crush weight sets",
-	"osd", "r")
-COMMAND("osd crush weight-set dump",
-	"dump crush weight sets",
-	"osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::CrushTree)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushLs)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushClassLs)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushClassLsOsd)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushGetDeviceClass)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushWeightSetLs)
+COMMAND_DEF(ceph::mon::cmd::osd::CrushWeightSetDump)
 COMMAND("osd crush weight-set create-compat",
 	"create a default backward-compatible weight-set",
 	"osd", "rw")

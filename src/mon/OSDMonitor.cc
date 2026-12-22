@@ -6753,28 +6753,36 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     }
 
   } else if (prefix == "osd crush get-tunable") {
-    string tunable;
-    cmd_getval(cmdmap, "tunable", tunable);
-    ostringstream rss;
-    if (f)
-      f->open_object_section("tunable");
-    if (tunable == "straw_calc_version") {
-      if (f)
-	f->dump_int(tunable.c_str(), osdmap.crush->get_straw_calc_version());
-      else
-	rss << osdmap.crush->get_straw_calc_version() << "\n";
-    } else {
-      r = -EINVAL;
-      return CommandResult::reply;
-    }
-    if (f) {
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      rdata.append(rss.str());
-    }
-    r = 0;
-
+    class CrushGetTunableHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushGetTunable> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string tunable;
+        cmd_getval(cmdmap, "tunable", tunable);
+        ostringstream rss;
+        if (f)
+          f->open_object_section("tunable");
+        if (tunable == "straw_calc_version") {
+          if (f)
+            f->dump_int(tunable.c_str(), osdmap.crush->get_straw_calc_version());
+          else
+            rss << osdmap.crush->get_straw_calc_version() << "\n";
+        } else {
+          r = -EINVAL;
+          return CommandResult::reply;
+        }
+        if (f) {
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          rdata.append(rss.str());
+        }
+        r = 0;
+        return CommandResult::reply;
+      }
+    };
+    return CrushGetTunableHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd pool stretch show") {
     string poolstr;
     cmd_getval(cmdmap, "pool", poolstr);
@@ -7441,224 +7449,316 @@ CommandResult OSDMonitor::preprocess_command_ladder(
     r = 0;
   } else if (prefix == "osd crush rule list" ||
 	     prefix == "osd crush rule ls") {
-    if (f) {
-      f->open_array_section("rules");
-      osdmap.crush->list_rules(f.get());
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ostringstream ss;
-      osdmap.crush->list_rules(&ss);
-      rdata.append(ss.str());
-    }
-  } else if (prefix == "osd crush rule ls-by-class") {
-    string class_name;
-    cmd_getval(cmdmap, "class", class_name);
-    if (class_name.empty()) {
-      ss << "no class specified";
-      r = -EINVAL;
-      return CommandResult::reply;
-    }
-    set<int> rules;
-    r = osdmap.crush->get_rules_by_class(class_name, &rules);
-    if (r < 0) {
-      ss << "failed to get rules by class '" << class_name << "'";
-      return CommandResult::reply;
-    }
-    if (f) {
-      f->open_array_section("rules");
-      for (auto &rule: rules) {
-        f->dump_string("name", osdmap.crush->get_rule_name(rule));
-      }
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ostringstream rs;
-      for (auto &rule: rules) {
-        rs << osdmap.crush->get_rule_name(rule) << "\n";
-      }
-      rdata.append(rs.str());
-    }
-  } else if (prefix == "osd crush rule dump") {
-    string name;
-    cmd_getval(cmdmap, "name", name);
-    string format;
-    cmd_getval(cmdmap, "format", format);
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    if (name == "") {
-      f->open_array_section("rules");
-      osdmap.crush->dump_rules(f.get());
-      f->close_section();
-    } else {
-      int ruleno = osdmap.crush->get_rule_id(name);
-      if (ruleno < 0) {
-	ss << "unknown crush rule '" << name << "'";
-	r = ruleno;
-	return CommandResult::reply;
-      }
-      osdmap.crush->dump_rule(ruleno, f.get());
-    }
-    ostringstream rs;
-    f->flush(rs);
-    rs << "\n";
-    rdata.append(rs.str());
-  } else if (prefix == "osd crush dump") {
-    string format;
-    cmd_getval(cmdmap, "format", format);
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    f->open_object_section("crush_map");
-    osdmap.crush->dump(f.get());
-    f->close_section();
-    ostringstream rs;
-    f->flush(rs);
-    rs << "\n";
-    rdata.append(rs.str());
-  } else if (prefix == "osd crush show-tunables") {
-    string format;
-    cmd_getval(cmdmap, "format", format);
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    f->open_object_section("crush_map_tunables");
-    osdmap.crush->dump_tunables(f.get());
-    f->close_section();
-    ostringstream rs;
-    f->flush(rs);
-    rs << "\n";
-    rdata.append(rs.str());
-  } else if (prefix == "osd crush tree") {
-    bool show_shadow = false;
-    if (!cmd_getval_compat_cephbool(cmdmap, "show_shadow", show_shadow)) {
-      std::string shadow;
-      if (cmd_getval(cmdmap, "shadow", shadow) &&
-	  shadow == "--show-shadow") {
-	show_shadow = true;
-      }
-    }
-    boost::scoped_ptr<Formatter> f(Formatter::create(format));
-    if (f) {
-      f->open_object_section("crush_tree");
-      osdmap.crush->dump_tree(nullptr,
-                              f.get(),
-                              osdmap.get_pool_names(),
-                              show_shadow);
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ostringstream ss;
-      osdmap.crush->dump_tree(&ss,
-                              nullptr,
-                              osdmap.get_pool_names(),
-                              show_shadow);
-      rdata.append(ss.str());
-    }
-  } else if (prefix == "osd crush ls") {
-    string name;
-    if (!cmd_getval(cmdmap, "node", name)) {
-      ss << "no node specified";
-      r = -EINVAL;
-      return CommandResult::reply;
-    }
-    if (!osdmap.crush->name_exists(name)) {
-      ss << "node '" << name << "' does not exist";
-      r = -ENOENT;
-      return CommandResult::reply;
-    }
-    int id = osdmap.crush->get_item_id(name);
-    list<int> result;
-    if (id >= 0) {
-      result.push_back(id);
-    } else {
-      int num = osdmap.crush->get_bucket_size(id);
-      for (int i = 0; i < num; ++i) {
-	result.push_back(osdmap.crush->get_bucket_item(id, i));
-      }
-    }
-    if (f) {
-      f->open_array_section("items");
-      for (auto i : result) {
-	f->dump_string("item", osdmap.crush->get_item_name(i));
-      }
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ostringstream ss;
-      for (auto i : result) {
-	ss << osdmap.crush->get_item_name(i) << "\n";
-      }
-      rdata.append(ss.str());
-    }
-    r = 0;
-  } else if (prefix == "osd crush class ls") {
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
-    f->open_array_section("crush_classes");
-    for (auto i : osdmap.crush->class_name)
-      f->dump_string("class", i.second);
-    f->close_section();
-    f->flush(rdata);
-  } else if (prefix == "osd crush class ls-osd") {
-    string name;
-    cmd_getval(cmdmap, "class", name);
-    set<int> osds;
-    osdmap.crush->get_devices_by_class(name, &osds);
-    if (f) {
-      f->open_array_section("osds");
-      for (auto &osd: osds)
-        f->dump_int("osd", osd);
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      bool first = true;
-      for (auto &osd : osds) {
-        if (!first)
-          ds << "\n";
-        first = false;
-        ds << osd;
-      }
-      rdata.append(ds);
-    }
-  } else if (prefix == "osd crush get-device-class") {
-    vector<string> idvec;
-    cmd_getval(cmdmap, "ids", idvec);
-    map<int, string> class_by_osd;
-    for (auto& id : idvec) {
-      ostringstream ts;
-      long osd = parse_osd_id(id.c_str(), &ts);
-      if (osd < 0) {
-        ss << "unable to parse osd id:'" << id << "'";
-        r = -EINVAL;
+    class CrushRuleLsHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::CrushRuleList,
+          ceph::mon::cmd::osd::CrushRuleLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        if (f) {
+          f->open_array_section("rules");
+          osdmap.crush->list_rules(f.get());
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ostringstream ss;
+          osdmap.crush->list_rules(&ss);
+          rdata.append(ss.str());
+        }
         return CommandResult::reply;
       }
-      auto device_class = osdmap.crush->get_item_class(osd);
-      if (device_class)
-        class_by_osd[osd] = device_class;
-      else
-        class_by_osd[osd] = ""; // no class
-    }
-    if (f) {
-      f->open_array_section("osd_device_classes");
-      for (auto& i : class_by_osd) {
-        f->open_object_section("osd_device_class");
-        f->dump_int("osd", i.first);
-        f->dump_string("device_class", i.second);
-        f->close_section();
-      }
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      if (class_by_osd.size() == 1) {
-        // for single input, make a clean output
-        ds << class_by_osd.begin()->second;
-      } else {
-        // note that we do not group osds by class here
-        for (auto it = class_by_osd.begin();
-             it != class_by_osd.end();
-             it++) {
-          ds << "osd." << it->first << ' ' << it->second;
-          if (next(it) != class_by_osd.end())
-            ds << '\n';
+    };
+    return CrushRuleLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush rule ls-by-class") {
+    class CrushRuleLsByClassHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushRuleLsByClass> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string class_name;
+        cmd_getval(cmdmap, "class", class_name);
+        if (class_name.empty()) {
+          ss << "no class specified";
+          r = -EINVAL;
+          return CommandResult::reply;
         }
+        set<int> rules;
+        r = osdmap.crush->get_rules_by_class(class_name, &rules);
+        if (r < 0) {
+          ss << "failed to get rules by class '" << class_name << "'";
+          return CommandResult::reply;
+        }
+        if (f) {
+          f->open_array_section("rules");
+          for (auto &rule: rules) {
+            f->dump_string("name", osdmap.crush->get_rule_name(rule));
+          }
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ostringstream rs;
+          for (auto &rule: rules) {
+            rs << osdmap.crush->get_rule_name(rule) << "\n";
+          }
+          rdata.append(rs.str());
+        }
+        return CommandResult::reply;
       }
-      rdata.append(ds);
-    }
+    };
+    return CrushRuleLsByClassHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush rule dump") {
+    class CrushRuleDumpHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushRuleDump> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string name;
+        cmd_getval(cmdmap, "name", name);
+        string format;
+        cmd_getval(cmdmap, "format", format);
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        if (name == "") {
+          f->open_array_section("rules");
+          osdmap.crush->dump_rules(f.get());
+          f->close_section();
+        } else {
+          int ruleno = osdmap.crush->get_rule_id(name);
+          if (ruleno < 0) {
+            ss << "unknown crush rule '" << name << "'";
+            r = ruleno;
+            return CommandResult::reply;
+          }
+          osdmap.crush->dump_rule(ruleno, f.get());
+        }
+        ostringstream rs;
+        f->flush(rs);
+        rs << "\n";
+        rdata.append(rs.str());
+        return CommandResult::reply;
+      }
+    };
+    return CrushRuleDumpHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush dump") {
+    class CrushDumpHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushDump> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string format;
+        cmd_getval(cmdmap, "format", format);
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        f->open_object_section("crush_map");
+        osdmap.crush->dump(f.get());
+        f->close_section();
+        ostringstream rs;
+        f->flush(rs);
+        rs << "\n";
+        rdata.append(rs.str());
+        return CommandResult::reply;
+      }
+    };
+    return CrushDumpHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush show-tunables") {
+    class CrushShowTunablesHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushShowTunables> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string format;
+        cmd_getval(cmdmap, "format", format);
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        f->open_object_section("crush_map_tunables");
+        osdmap.crush->dump_tunables(f.get());
+        f->close_section();
+        ostringstream rs;
+        f->flush(rs);
+        rs << "\n";
+        rdata.append(rs.str());
+        return CommandResult::reply;
+      }
+    };
+    return CrushShowTunablesHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush tree") {
+    class CrushTreeHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushTree> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        bool show_shadow = false;
+        if (!cmd_getval_compat_cephbool(cmdmap, "show_shadow", show_shadow)) {
+          std::string shadow;
+          if (cmd_getval(cmdmap, "shadow", shadow) &&
+              shadow == "--show-shadow") {
+            show_shadow = true;
+          }
+        }
+        boost::scoped_ptr<Formatter> f(Formatter::create(format));
+        if (f) {
+          f->open_object_section("crush_tree");
+          osdmap.crush->dump_tree(nullptr,
+                                  f.get(),
+                                  osdmap.get_pool_names(),
+                                  show_shadow);
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ostringstream ss;
+          osdmap.crush->dump_tree(&ss,
+                                  nullptr,
+                                  osdmap.get_pool_names(),
+                                  show_shadow);
+          rdata.append(ss.str());
+        }
+        return CommandResult::reply;
+      }
+    };
+    return CrushTreeHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush ls") {
+    class CrushLsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string name;
+        if (!cmd_getval(cmdmap, "node", name)) {
+          ss << "no node specified";
+          r = -EINVAL;
+          return CommandResult::reply;
+        }
+        if (!osdmap.crush->name_exists(name)) {
+          ss << "node '" << name << "' does not exist";
+          r = -ENOENT;
+          return CommandResult::reply;
+        }
+        int id = osdmap.crush->get_item_id(name);
+        list<int> result;
+        if (id >= 0) {
+          result.push_back(id);
+        } else {
+          int num = osdmap.crush->get_bucket_size(id);
+          for (int i = 0; i < num; ++i) {
+            result.push_back(osdmap.crush->get_bucket_item(id, i));
+          }
+        }
+        if (f) {
+          f->open_array_section("items");
+          for (auto i : result) {
+            f->dump_string("item", osdmap.crush->get_item_name(i));
+          }
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ostringstream ss;
+          for (auto i : result) {
+            ss << osdmap.crush->get_item_name(i) << "\n";
+          }
+          rdata.append(ss.str());
+        }
+        r = 0;
+        return CommandResult::reply;
+      }
+    };
+    return CrushLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush class ls") {
+    class CrushClassLsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushClassLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty", "json-pretty"));
+        f->open_array_section("crush_classes");
+        for (auto i : osdmap.crush->class_name)
+          f->dump_string("class", i.second);
+        f->close_section();
+        f->flush(rdata);
+        return CommandResult::reply;
+      }
+    };
+    return CrushClassLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush class ls-osd") {
+    class CrushClassLsOsdHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushClassLsOsd> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        string name;
+        cmd_getval(cmdmap, "class", name);
+        set<int> osds;
+        osdmap.crush->get_devices_by_class(name, &osds);
+        if (f) {
+          f->open_array_section("osds");
+          for (auto &osd: osds)
+            f->dump_int("osd", osd);
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          bool first = true;
+          for (auto &osd : osds) {
+            if (!first)
+              ds << "\n";
+            first = false;
+            ds << osd;
+          }
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return CrushClassLsOsdHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
+  } else if (prefix == "osd crush get-device-class") {
+    class CrushGetDeviceClassHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushGetDeviceClass> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        vector<string> idvec;
+        cmd_getval(cmdmap, "ids", idvec);
+        map<int, string> class_by_osd;
+        for (auto& id : idvec) {
+          ostringstream ts;
+          long osd = parse_osd_id(id.c_str(), &ts);
+          if (osd < 0) {
+            ss << "unable to parse osd id:'" << id << "'";
+            r = -EINVAL;
+            return CommandResult::reply;
+          }
+          auto device_class = osdmap.crush->get_item_class(osd);
+          if (device_class)
+            class_by_osd[osd] = device_class;
+          else
+            class_by_osd[osd] = ""; // no class
+        }
+        if (f) {
+          f->open_array_section("osd_device_classes");
+          for (auto& i : class_by_osd) {
+            f->open_object_section("osd_device_class");
+            f->dump_int("osd", i.first);
+            f->dump_string("device_class", i.second);
+            f->close_section();
+          }
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          if (class_by_osd.size() == 1) {
+            // for single input, make a clean output
+            ds << class_by_osd.begin()->second;
+          } else {
+            // note that we do not group osds by class here
+            for (auto it = class_by_osd.begin();
+                 it != class_by_osd.end();
+                 it++) {
+              ds << "osd." << it->first << ' ' << it->second;
+              if (next(it) != class_by_osd.end())
+                ds << '\n';
+            }
+          }
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return CrushGetDeviceClassHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd erasure-code-profile ls") {
     const auto &profiles = osdmap.get_erasure_code_profiles();
     if (f)
@@ -7677,36 +7777,54 @@ CommandResult OSDMonitor::preprocess_command_ladder(
       rdata.append(rs.str());
     }
   } else if (prefix == "osd crush weight-set ls") {
-    boost::scoped_ptr<Formatter> f(Formatter::create(format));
-    if (f) {
-      f->open_array_section("weight_sets");
-      if (osdmap.crush->have_choose_args(CrushWrapper::DEFAULT_CHOOSE_ARGS)) {
-	f->dump_string("pool", "(compat)");
+    class CrushWeightSetLsHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushWeightSetLs> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        boost::scoped_ptr<Formatter> f(Formatter::create(format));
+        if (f) {
+          f->open_array_section("weight_sets");
+          if (osdmap.crush->have_choose_args(CrushWrapper::DEFAULT_CHOOSE_ARGS)) {
+            f->dump_string("pool", "(compat)");
+          }
+          for (auto& i : osdmap.crush->choose_args) {
+            if (i.first >= 0) {
+              f->dump_string("pool", osdmap.get_pool_name(i.first));
+            }
+          }
+          f->close_section();
+          f->flush(rdata);
+        } else {
+          ostringstream rs;
+          if (osdmap.crush->have_choose_args(CrushWrapper::DEFAULT_CHOOSE_ARGS)) {
+            rs << "(compat)\n";
+          }
+          for (auto& i : osdmap.crush->choose_args) {
+            if (i.first >= 0) {
+              rs << osdmap.get_pool_name(i.first) << "\n";
+            }
+          }
+          rdata.append(rs.str());
+        }
+        return CommandResult::reply;
       }
-      for (auto& i : osdmap.crush->choose_args) {
-	if (i.first >= 0) {
-	  f->dump_string("pool", osdmap.get_pool_name(i.first));
-	}
-      }
-      f->close_section();
-      f->flush(rdata);
-    } else {
-      ostringstream rs;
-      if (osdmap.crush->have_choose_args(CrushWrapper::DEFAULT_CHOOSE_ARGS)) {
-	rs << "(compat)\n";
-      }
-      for (auto& i : osdmap.crush->choose_args) {
-	if (i.first >= 0) {
-	  rs << osdmap.get_pool_name(i.first) << "\n";
-	}
-      }
-      rdata.append(rs.str());
-    }
+    };
+    return CrushWeightSetLsHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd crush weight-set dump") {
-    boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty",
-						     "json-pretty"));
-    osdmap.crush->dump_choose_args(f.get());
-    f->flush(rdata);
+    class CrushWeightSetDumpHandler
+      : public OSDMonPreprocessHandler<ceph::mon::cmd::osd::CrushWeightSetDump> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        boost::scoped_ptr<Formatter> f(Formatter::create(format, "json-pretty",
+                                                         "json-pretty"));
+        osdmap.crush->dump_choose_args(f.get());
+        f->flush(rdata);
+        return CommandResult::reply;
+      }
+    };
+    return CrushWeightSetDumpHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd erasure-code-profile get") {
     string name;
     cmd_getval(cmdmap, "name", name);
