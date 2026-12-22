@@ -613,37 +613,15 @@ COMMAND("mon set_new_tiebreaker " \
  * OSD commands
  */
 COMMAND_DEF(ceph::mon::cmd::osd::Stat)
-COMMAND("osd dump "
-	"name=epoch,type=CephInt,range=0,req=false",
-	"print summary of OSD map", "osd", "r")
-COMMAND("osd info "
-	"name=id,type=CephOsdName,req=false",
-	"print osd's {id} information (instead of all osds from map)",
-	"osd", "r")
-COMMAND("osd tree "
-	"name=epoch,type=CephInt,range=0,req=false "
-	"name=states,type=CephChoices,strings=up|down|in|out|destroyed,n=N,req=false",
-	"print OSD tree", "osd", "r")
-COMMAND("osd tree-from "
-	"name=epoch,type=CephInt,range=0,req=false "
-	"name=bucket,type=CephString "
-	"name=states,type=CephChoices,strings=up|down|in|out|destroyed,n=N,req=false",
-	"print OSD tree in bucket", "osd", "r")
-COMMAND("osd ls "
-	"name=epoch,type=CephInt,range=0,req=false",
-	"show all OSD ids", "osd", "r")
-COMMAND("osd getmap "
-	"name=epoch,type=CephInt,range=0,req=false",
-	"get OSD map", "osd", "r")
-COMMAND("osd getcrushmap "
-	"name=epoch,type=CephInt,range=0,req=false",
-	"get CRUSH map", "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::Dump)
+COMMAND_DEF(ceph::mon::cmd::osd::Info)
+COMMAND_DEF(ceph::mon::cmd::osd::Tree)
+COMMAND_DEF(ceph::mon::cmd::osd::TreeFrom)
+COMMAND_DEF(ceph::mon::cmd::osd::Ls)
+COMMAND_DEF(ceph::mon::cmd::osd::GetMap)
+COMMAND_DEF(ceph::mon::cmd::osd::GetCrushMap)
 COMMAND("osd getmaxosd", "show largest OSD id", "osd", "r")
-COMMAND("osd ls-tree "
-        "name=epoch,type=CephInt,range=0,req=false "
-        "name=name,type=CephString,req=true",
-        "show OSD ids under bucket <name> in the CRUSH map",
-        "osd", "r")
+COMMAND_DEF(ceph::mon::cmd::osd::LsTree)
 COMMAND("osd find "
 	"name=id,type=CephOsdName",
 	"find osd <id> in the CRUSH map and show its location",

@@ -75,10 +75,12 @@ def sample_value(arg, index=0):
     return 'x%d' % index
 
 
-def command_line(cmdstring, with_optionals):
+def command_line(cmdstring, with_optionals, one_element=False):
     """A command line that gives every required argument, and every
-    optional one as well when with_optionals is true.  Returns the words
-    and the names of the arguments that the line gives."""
+    optional one as well when with_optionals is true.  A list argument gets
+    two values when with_optionals is true, one otherwise or when
+    one_element is true.  Returns the words and the names of the arguments
+    that the line gives."""
     prefix, args = parse_cmdstring(cmdstring)
     words = list(prefix)
     named = []
@@ -87,7 +89,7 @@ def command_line(cmdstring, with_optionals):
         if arg.optional and not with_optionals:
             continue
         given.append(arg.name)
-        count = 2 if (arg.repeated and with_optionals) else 1
+        count = 2 if (arg.repeated and with_optionals and not one_element) else 1
         if arg.type == 'CephBool':
             named.append('--' + arg.name.replace('_', '-'))
         elif after_sep:
@@ -171,7 +173,9 @@ class TestRequestMatchesPython(unittest.TestCase):
                 if not f['repeated']:
                     continue
                 with self.subTest(prefix=d['prefix'], member=f['name']):
-                    words, _ = command_line(d['cmdstring'], with_optionals=False)
+                    # an optional list is only given when asked for
+                    words, _ = command_line(d['cmdstring'], with_optionals=True,
+                                            one_element=True)
                     got = validate_command(SIGDICT, words)
                     self.assertIsInstance(got.get(f['name']), list)
 

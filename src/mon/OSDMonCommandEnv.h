@@ -132,6 +132,12 @@ public:
   ceph::buffer::list& rdata;
   std::stringstream& ss;
   std::stringstream& ds;
+
+  // forwarders to OSDMonitor member functions
+  int get_version_full(version_t ver, ceph::buffer::list& bl)
+  {
+    return osdmon.get_version_full(ver, bl);
+  }
 };
 
 /// Base of every handler of a command answered by preprocess_command.

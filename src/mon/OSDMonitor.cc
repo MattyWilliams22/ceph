@@ -6057,198 +6057,215 @@ CommandResult OSDMonitor::preprocess_command_ladder(
 	   prefix == "osd ls-tree" ||
 	   prefix == "osd info") {
 
-    epoch_t epoch = cmd_getval_or<int64_t>(cmdmap, "epoch", osdmap.get_epoch());
-    bufferlist osdmap_bl;
-    int err = get_version_full(epoch, osdmap_bl);
-    if (err == -ENOENT) {
-      r = -ENOENT;
-      ss << "there is no map for epoch " << epoch;
-      return CommandResult::reply;
-    }
-    ceph_assert(err == 0);
-    ceph_assert(osdmap_bl.length());
-
-    OSDMap *p;
-    if (epoch == osdmap.get_epoch()) {
-      p = &osdmap;
-    } else {
-      p = new OSDMap;
-      p->decode(osdmap_bl);
-    }
-
-    auto sg = make_scope_guard([&] {
-      if (p != &osdmap) {
-        delete p;
-      }
-    });
-
-    if (prefix == "osd dump") {
-      stringstream ds;
-      if (f) {
-	f->open_object_section("osdmap");
-	p->dump(f.get(), cct);
-	f->close_section();
-	f->flush(ds);
-      } else {
-	p->print(cct, ds);
-      }
-      rdata.append(ds);
-      if (!f)
-	ds << " ";
-    } else if (prefix == "osd ls") {
-      if (f) {
-	f->open_array_section("osds");
-	for (int i = 0; i < osdmap.get_max_osd(); i++) {
-	  if (osdmap.exists(i)) {
-	    f->dump_int("osd", i);
-	  }
-	}
-	f->close_section();
-	f->flush(ds);
-      } else {
-	bool first = true;
-	for (int i = 0; i < osdmap.get_max_osd(); i++) {
-	  if (osdmap.exists(i)) {
-	    if (!first)
-	      ds << "\n";
-	    first = false;
-	    ds << i;
-	  }
-	}
-      }
-      rdata.append(ds);
-    } else if (prefix == "osd info") {
-      int64_t osd_id;
-      bool do_single_osd = true;
-      if (!cmd_getval(cmdmap, "id", osd_id)) {
-	do_single_osd = false;
-      }
-
-      if (do_single_osd && !osdmap.exists(osd_id)) {
-	ss << "osd." << osd_id << " does not exist";
-	r = -EINVAL;
-	return CommandResult::reply;
-      }
-
-      if (f) {
-	if (do_single_osd) {
-	  osdmap.dump_osd(osd_id, f.get());
-	} else {
-	  osdmap.dump_osds(f.get());
-	}
-	f->flush(ds);
-      } else {
-	if (do_single_osd) {
-	  osdmap.print_osd(osd_id, ds);
-	} else {
-	  osdmap.print_osds(ds);
-	}
-      }
-      rdata.append(ds);
-    } else if (prefix == "osd tree" || prefix == "osd tree-from") {
-      string bucket;
-      if (prefix == "osd tree-from") {
-        cmd_getval(cmdmap, "bucket", bucket);
-        if (!osdmap.crush->name_exists(bucket)) {
-          ss << "bucket '" << bucket << "' does not exist";
+    class OsdMapQueryHandler
+      : public OSDMonPreprocessHandler<
+          ceph::mon::cmd::osd::Dump,
+          ceph::mon::cmd::osd::Info,
+          ceph::mon::cmd::osd::Tree,
+          ceph::mon::cmd::osd::TreeFrom,
+          ceph::mon::cmd::osd::Ls,
+          ceph::mon::cmd::osd::GetMap,
+          ceph::mon::cmd::osd::GetCrushMap,
+          ceph::mon::cmd::osd::LsTree> {
+    public:
+      using OSDMonPreprocessHandler::OSDMonPreprocessHandler;
+      CommandResult handle() override {
+        epoch_t epoch = cmd_getval_or<int64_t>(cmdmap, "epoch", osdmap.get_epoch());
+        bufferlist osdmap_bl;
+        int err = get_version_full(epoch, osdmap_bl);
+        if (err == -ENOENT) {
           r = -ENOENT;
+          ss << "there is no map for epoch " << epoch;
           return CommandResult::reply;
         }
-        int id = osdmap.crush->get_item_id(bucket);
-        if (id >= 0) {
-          ss << "\"" << bucket << "\" is not a bucket";
-          r = -EINVAL;
-          return CommandResult::reply;
+        ceph_assert(err == 0);
+        ceph_assert(osdmap_bl.length());
+
+        OSDMap *p;
+        if (epoch == osdmap.get_epoch()) {
+          p = &osdmap;
+        } else {
+          p = new OSDMap;
+          p->decode(osdmap_bl);
         }
-      }
 
-      vector<string> states;
-      cmd_getval(cmdmap, "states", states);
-      unsigned filter = 0;
-      for (auto& s : states) {
-	if (s == "up") {
-	  filter |= OSDMap::DUMP_UP;
-	} else if (s == "down") {
-	  filter |= OSDMap::DUMP_DOWN;
-	} else if (s == "in") {
-	  filter |= OSDMap::DUMP_IN;
-	} else if (s == "out") {
-	  filter |= OSDMap::DUMP_OUT;
-	} else if (s == "destroyed") {
-	  filter |= OSDMap::DUMP_DESTROYED;
-	} else {
-	  ss << "unrecognized state '" << s << "'";
-	  r = -EINVAL;
-	  return CommandResult::reply;
-	}
-      }
-      if ((filter & (OSDMap::DUMP_IN|OSDMap::DUMP_OUT)) ==
-	  (OSDMap::DUMP_IN|OSDMap::DUMP_OUT)) {
-        ss << "cannot specify both 'in' and 'out'";
-        r = -EINVAL;
-        return CommandResult::reply;
-      }
-      if (((filter & (OSDMap::DUMP_UP|OSDMap::DUMP_DOWN)) ==
-	   (OSDMap::DUMP_UP|OSDMap::DUMP_DOWN)) ||
-           ((filter & (OSDMap::DUMP_UP|OSDMap::DUMP_DESTROYED)) ==
-           (OSDMap::DUMP_UP|OSDMap::DUMP_DESTROYED)) ||
-           ((filter & (OSDMap::DUMP_DOWN|OSDMap::DUMP_DESTROYED)) ==
-           (OSDMap::DUMP_DOWN|OSDMap::DUMP_DESTROYED))) {
-	ss << "can specify only one of 'up', 'down' and 'destroyed'";
-	r = -EINVAL;
-	return CommandResult::reply;
-      }
-      if (f) {
-	f->open_object_section("tree");
-	p->print_tree(f.get(), NULL, filter, bucket);
-	f->close_section();
-	f->flush(ds);
-      } else {
-	p->print_tree(NULL, &ds, filter, bucket);
-      }
-      rdata.append(ds);
-    } else if (prefix == "osd getmap") {
-      rdata.append(osdmap_bl);
-      ss << "got osdmap epoch " << p->get_epoch();
-    } else if (prefix == "osd getcrushmap") {
-      p->crush->encode(rdata, mon.get_quorum_con_features());
-      ss << p->get_crush_version();
-    } else if (prefix == "osd ls-tree") {
-      string bucket_name;
-      cmd_getval(cmdmap, "name", bucket_name);
-      set<int> osds;
-      r = p->get_osds_by_bucket_name(bucket_name, &osds);
-      if (r == -ENOENT) {
-        ss << "\"" << bucket_name << "\" does not exist";
-        return CommandResult::reply;
-      } else if (r < 0) {
-        ss << "can not parse bucket name:\"" << bucket_name << "\"";
-        return CommandResult::reply;
-      }
-
-      if (f) {
-        f->open_array_section("osds");
-        for (auto &i : osds) {
-          if (osdmap.exists(i)) {
-            f->dump_int("osd", i);
+        auto sg = make_scope_guard([&] {
+          if (p != &osdmap) {
+            delete p;
           }
-        }
-        f->close_section();
-        f->flush(ds);
-      } else {
-        bool first = true;
-        for (auto &i : osds) {
-          if (osdmap.exists(i)) {
-            if (!first)
-              ds << "\n";
-            first = false;
-            ds << i;
-          }
-        }
-      }
+        });
 
-      rdata.append(ds);
-    }
+        if (prefix == "osd dump") {
+          stringstream ds;
+          if (f) {
+            f->open_object_section("osdmap");
+            p->dump(f.get(), cct);
+            f->close_section();
+            f->flush(ds);
+          } else {
+            p->print(cct, ds);
+          }
+          rdata.append(ds);
+          if (!f)
+            ds << " ";
+        } else if (prefix == "osd ls") {
+          if (f) {
+            f->open_array_section("osds");
+            for (int i = 0; i < osdmap.get_max_osd(); i++) {
+              if (osdmap.exists(i)) {
+                f->dump_int("osd", i);
+              }
+            }
+            f->close_section();
+            f->flush(ds);
+          } else {
+            bool first = true;
+            for (int i = 0; i < osdmap.get_max_osd(); i++) {
+              if (osdmap.exists(i)) {
+                if (!first)
+                  ds << "\n";
+                first = false;
+                ds << i;
+              }
+            }
+          }
+          rdata.append(ds);
+        } else if (prefix == "osd info") {
+          int64_t osd_id;
+          bool do_single_osd = true;
+          if (!cmd_getval(cmdmap, "id", osd_id)) {
+            do_single_osd = false;
+          }
+
+          if (do_single_osd && !osdmap.exists(osd_id)) {
+            ss << "osd." << osd_id << " does not exist";
+            r = -EINVAL;
+            return CommandResult::reply;
+          }
+
+          if (f) {
+            if (do_single_osd) {
+              osdmap.dump_osd(osd_id, f.get());
+            } else {
+              osdmap.dump_osds(f.get());
+            }
+            f->flush(ds);
+          } else {
+            if (do_single_osd) {
+              osdmap.print_osd(osd_id, ds);
+            } else {
+              osdmap.print_osds(ds);
+            }
+          }
+          rdata.append(ds);
+        } else if (prefix == "osd tree" || prefix == "osd tree-from") {
+          string bucket;
+          if (prefix == "osd tree-from") {
+            cmd_getval(cmdmap, "bucket", bucket);
+            if (!osdmap.crush->name_exists(bucket)) {
+              ss << "bucket '" << bucket << "' does not exist";
+              r = -ENOENT;
+              return CommandResult::reply;
+            }
+            int id = osdmap.crush->get_item_id(bucket);
+            if (id >= 0) {
+              ss << "\"" << bucket << "\" is not a bucket";
+              r = -EINVAL;
+              return CommandResult::reply;
+            }
+          }
+
+          vector<string> states;
+          cmd_getval(cmdmap, "states", states);
+          unsigned filter = 0;
+          for (auto& s : states) {
+            if (s == "up") {
+              filter |= OSDMap::DUMP_UP;
+            } else if (s == "down") {
+              filter |= OSDMap::DUMP_DOWN;
+            } else if (s == "in") {
+              filter |= OSDMap::DUMP_IN;
+            } else if (s == "out") {
+              filter |= OSDMap::DUMP_OUT;
+            } else if (s == "destroyed") {
+              filter |= OSDMap::DUMP_DESTROYED;
+            } else {
+              ss << "unrecognized state '" << s << "'";
+              r = -EINVAL;
+              return CommandResult::reply;
+            }
+          }
+          if ((filter & (OSDMap::DUMP_IN|OSDMap::DUMP_OUT)) ==
+              (OSDMap::DUMP_IN|OSDMap::DUMP_OUT)) {
+            ss << "cannot specify both 'in' and 'out'";
+            r = -EINVAL;
+            return CommandResult::reply;
+          }
+          if (((filter & (OSDMap::DUMP_UP|OSDMap::DUMP_DOWN)) ==
+               (OSDMap::DUMP_UP|OSDMap::DUMP_DOWN)) ||
+               ((filter & (OSDMap::DUMP_UP|OSDMap::DUMP_DESTROYED)) ==
+               (OSDMap::DUMP_UP|OSDMap::DUMP_DESTROYED)) ||
+               ((filter & (OSDMap::DUMP_DOWN|OSDMap::DUMP_DESTROYED)) ==
+               (OSDMap::DUMP_DOWN|OSDMap::DUMP_DESTROYED))) {
+            ss << "can specify only one of 'up', 'down' and 'destroyed'";
+            r = -EINVAL;
+            return CommandResult::reply;
+          }
+          if (f) {
+            f->open_object_section("tree");
+            p->print_tree(f.get(), NULL, filter, bucket);
+            f->close_section();
+            f->flush(ds);
+          } else {
+            p->print_tree(NULL, &ds, filter, bucket);
+          }
+          rdata.append(ds);
+        } else if (prefix == "osd getmap") {
+          rdata.append(osdmap_bl);
+          ss << "got osdmap epoch " << p->get_epoch();
+        } else if (prefix == "osd getcrushmap") {
+          p->crush->encode(rdata, mon.get_quorum_con_features());
+          ss << p->get_crush_version();
+        } else if (prefix == "osd ls-tree") {
+          string bucket_name;
+          cmd_getval(cmdmap, "name", bucket_name);
+          set<int> osds;
+          r = p->get_osds_by_bucket_name(bucket_name, &osds);
+          if (r == -ENOENT) {
+            ss << "\"" << bucket_name << "\" does not exist";
+            return CommandResult::reply;
+          } else if (r < 0) {
+            ss << "can not parse bucket name:\"" << bucket_name << "\"";
+            return CommandResult::reply;
+          }
+
+          if (f) {
+            f->open_array_section("osds");
+            for (auto &i : osds) {
+              if (osdmap.exists(i)) {
+                f->dump_int("osd", i);
+              }
+            }
+            f->close_section();
+            f->flush(ds);
+          } else {
+            bool first = true;
+            for (auto &i : osds) {
+              if (osdmap.exists(i)) {
+                if (!first)
+                  ds << "\n";
+                first = false;
+                ds << i;
+              }
+            }
+          }
+
+          rdata.append(ds);
+        }
+        return CommandResult::reply;
+      }
+    };
+    return OsdMapQueryHandler(*this, op, cmdmap, prefix, format, f, r, rdata, ss, ds).handle();
   } else if (prefix == "osd getmaxosd") {
     if (f) {
       f->open_object_section("getmaxosd");
