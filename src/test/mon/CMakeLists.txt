@@ -33,6 +33,12 @@ add_executable(unittest_mon_moncap
 add_ceph_unittest(unittest_mon_moncap)
 target_link_libraries(unittest_mon_moncap mon global)
 
+# unittest_mon_command_defs
+add_executable(unittest_mon_command_defs
+  test_mon_command_defs.cc
+  )
+add_ceph_unittest(unittest_mon_command_defs)
+
 # unittest_mon_map
 add_executable(unittest_mon_monmap
   MonMap.cc
